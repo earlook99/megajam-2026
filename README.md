@@ -7,20 +7,14 @@ Only repository configuration was committed before the contest period. All game 
 ## Setup
 
 1. Install [Git LFS](https://git-lfs.com) and run `git lfs install` once.
-2. Clone this repository.
+2. Clone this repository, then run `git config pull.rebase true` inside it.
 3. Unreal Engine version: 5.8
 
 The Unreal project lives at the repository root.
 
 ## Editing Unreal assets
 
-`.uasset` and `.umap` files are binary and cannot be merged, so they are checked out read-only.
-
-```bash
-git lfs lock Content/Maps/Main.umap     # before editing
-git lfs unlock Content/Maps/Main.umap   # after pushing your change
-git lfs locks                           # see who holds which file
-```
+`.uasset` and `.umap` files are binary and cannot be merged. Each asset belongs to whoever created it, so check with its owner before editing it. Pull before you start, and commit and push small changes often.
 
 ## Packaging
 

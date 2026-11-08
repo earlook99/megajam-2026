@@ -76,3 +76,7 @@ DerivedDataCache/*
 
 # Packaged game builds
 /Packaged/
+
+# Secrets
+.env
+.env.*
