@@ -17,7 +17,7 @@ Rules for AI agents working in this repository.
 - Before creating a Blueprint or system, check for an existing one to extend. Build only what the current feature needs.
 - Fix root causes. If you have to use a workaround, say so.
 - Ask the user to test changes in PIE, and report the work as unverified until they confirm.
-- When you finish, summarize the files you changed, any third-party or AI-generated assets you added (so the user can log them), and what is left.
+- When you finish, summarize the files you changed and what is left.
 
 ## Git
 
@@ -35,7 +35,7 @@ Rules for AI agents working in this repository.
 - Ask before deleting, moving, or renaming existing assets, and before changing project settings, plugins, `Config/*.ini`, or the `.uproject` file.
 - When changing assets through MCP or scripts, change only the named targets. Never regenerate or overwrite existing assets in bulk.
 - Before committing changes made through MCP, ask the user to save all in the editor.
-- Team-made content goes under `Content/Game/`. Third-party assets stay in the folder they were imported into.
+- Team-made content goes under `Content/Game/`. Third-party assets stay in the folder they were imported into, outside `Content/Game/`, because that folder list becomes the third-party asset list at submission.
 - Name assets with type prefixes (`L_`, `BP_`, `WBP_`, `ABP_`, `SM_`, `SK_`, `M_`, `MI_`, `T_`, `NS_`, `SFX_`, `BGM_`) and PascalCase, with no spaces or non-ASCII characters.
 
 ## Jam rules
