@@ -8,7 +8,7 @@ Only repository configuration was committed before the contest period. All game 
 
 1. Install [Git LFS](https://git-lfs.com) and run `git lfs install` once.
 2. Clone this repository.
-3. Unreal Engine version: TBD
+3. Unreal Engine version: 5.8
 
 The Unreal project lives at the repository root.
 
