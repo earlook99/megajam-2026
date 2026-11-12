@@ -31,7 +31,6 @@ Rules for AI agents working in this repository.
 
 ## Unreal
 
-- Do not add C++ classes or modules without team agreement.
 - Ask before deleting, moving, or renaming existing assets, and before changing project settings, plugins, `Config/*.ini`, or the `.uproject` file.
 - When changing assets through MCP or scripts, change only the named targets. Never regenerate or overwrite existing assets in bulk.
 - Before committing changes made through MCP, ask the user to save all in the editor.
