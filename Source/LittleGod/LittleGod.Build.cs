@@ -27,6 +27,7 @@ public class LittleGod : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"LittleGod",
+			"LittleGod/Checkpoint",
 			"LittleGod/Story",
 			"LittleGod/Routine",
 			"LittleGod/Variant_Platforming",
