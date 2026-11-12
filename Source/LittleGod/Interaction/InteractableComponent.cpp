@@ -135,6 +135,12 @@ bool UInteractableComponent::CanInteract(AActor* Interactor) const
 	return true;
 }
 
+void UInteractableComponent::SetInteractable(bool bNewInteractable)
+{
+	// Prompt visibility and focus are left to UInteractionComponent's next scan, which owns them.
+	bIsInteractable = bNewInteractable;
+}
+
 void UInteractableComponent::SetPromptWidgetClass(TSubclassOf<UUserWidget> NewWidgetClass)
 {
 	PromptWidgetClass = NewWidgetClass;

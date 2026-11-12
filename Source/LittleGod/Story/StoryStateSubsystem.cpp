@@ -97,9 +97,21 @@ bool UStoryStateSubsystem::EvaluateCondition(const FString& Condition) const
 
 void UStoryStateSubsystem::ApplyEffect(const FString& Effect)
 {
+	TSet<FName> NewFlags = Flags;
 	for (const FString& Token : DialogueUtils::ParseList(Effect))
 	{
 		const bool bNegated = Token.StartsWith(TEXT("!"));
-		SetFlag(FName(*(bNegated ? Token.RightChop(1).TrimStart() : Token)), !bNegated);
+		const FName Flag(*(bNegated ? Token.RightChop(1).TrimStart() : Token));
+		if (bNegated)
+		{
+			NewFlags.Remove(Flag);
+		}
+		else
+		{
+			NewFlags.Add(Flag);
+		}
 	}
+
+	// Routed through RestoreFlags so listeners only ever see the effect's final state, not per-token steps.
+	RestoreFlags(NewFlags.Array());
 }

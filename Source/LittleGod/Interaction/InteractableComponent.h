@@ -74,6 +74,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	virtual bool CanInteract(AActor* Interactor) const;
 
+	/** Enables or disables interaction at runtime. The prompt updates on the interactor's next scan. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	void SetInteractable(bool bNewInteractable);
+
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FText GetPromptText() const { return PromptText; }
 
