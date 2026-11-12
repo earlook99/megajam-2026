@@ -36,6 +36,14 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UUserWidget> MobileControlsWidget;
 
+	/** Suspicion bar HUD widget class */
+	UPROPERTY(EditAnywhere, Category="UI|Suspicion")
+	TSubclassOf<UUserWidget> SuspicionBarWidgetClass;
+
+	/** Pointer to the suspicion bar HUD widget */
+	UPROPERTY()
+	TObjectPtr<UUserWidget> SuspicionBarWidget;
+
 	/** If true, the player will use UMG touch controls even if not playing on mobile platforms */
 	UPROPERTY(EditAnywhere, Config, Category = "Input|Touch Controls")
 	bool bForceTouchControls = false;

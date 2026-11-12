@@ -13,6 +13,28 @@ void ALittleGodPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (IsLocalPlayerController())
+	{
+		TSubclassOf<UUserWidget> WidgetClassToSpawn = SuspicionBarWidgetClass;
+		if (!WidgetClassToSpawn)
+		{
+			WidgetClassToSpawn = LoadClass<UUserWidget>(nullptr, TEXT("/Game/Game/UI/WBP_SuspicionBar.WBP_SuspicionBar_C"));
+		}
+
+		if (WidgetClassToSpawn)
+		{
+			SuspicionBarWidget = CreateWidget<UUserWidget>(this, WidgetClassToSpawn);
+			if (SuspicionBarWidget)
+			{
+				SuspicionBarWidget->AddToPlayerScreen(0);
+			}
+			else
+			{
+				UE_LOG(LogLittleGod, Error, TEXT("Could not spawn suspicion bar widget."));
+			}
+		}
+	}
+
 	// only spawn touch controls on local player controllers
 	if (IsLocalPlayerController() && ShouldUseTouchControls())
 	{
