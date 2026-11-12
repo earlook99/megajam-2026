@@ -19,6 +19,11 @@ void UInteractableComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (!PromptWidgetClass)
+	{
+		PromptWidgetClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/Game/UI/WBP_InteractPrompt.WBP_InteractPrompt_C"));
+	}
+
 	if (AActor* Owner = GetOwner())
 	{
 		PromptWidgetComponent = NewObject<UWidgetComponent>(Owner, TEXT("InteractPromptWidget"));

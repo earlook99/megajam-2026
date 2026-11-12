@@ -7,6 +7,8 @@
 #include "InteractionComponent.generated.h"
 
 class UInteractableComponent;
+class ACarryableObject;
+class ACarrySlot;
 
 /**
  * Player-side component that detects nearby interactable objects/NPCs,
@@ -49,6 +51,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	bool bCheckLineOfSight = true;
 
+	/** Forward distance in front of the player where a carried object is dropped onto the ground. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Carry", meta = (ClampMin = "10.0"))
+	float DropForwardDistance = 80.0f;
+
+	/** Upward offset from the drop probe origin before tracing down to the floor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Carry", meta = (ClampMin = "0.0"))
+	float DropTraceUpOffset = 50.0f;
+
+	/** Maximum downward trace distance to find the floor when dropping a carried object. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Carry", meta = (ClampMin = "50.0"))
+	float DropTraceDownDistance = 300.0f;
+
 	/** Currently visible prompt targets in range. */
 	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<UInteractableComponent>> ActivePromptTargets;
@@ -56,6 +70,10 @@ protected:
 	/** Current target the player is looking at and can interact with. */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UInteractableComponent> CurrentFocusedTarget;
+
+	/** Object currently carried by the owner, if any. */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<ACarryableObject> CarriedObject;
 
 	FTimerHandle DetectionTimerHandle;
 
@@ -72,12 +90,32 @@ protected:
 	void GetViewPoint(FVector& OutLocation, FVector& OutDirection) const;
 
 public:
-	/** Attempts to interact with the object/NPC the player is currently looking at. */
+	/** Attempts to interact with the object/NPC the player is currently looking at, or drops the carried object if no valid target is in focus. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
 	bool TryInteract();
 
 	/** Returns the interactable component currently in focus (if any). */
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	UInteractableComponent* GetCurrentFocusedTarget() const { return CurrentFocusedTarget.Get(); }
+
+	/** Returns true if the owner is currently carrying an ACarryableObject. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
+	bool IsCarrying() const { return CarriedObject.IsValid(); }
+
+	/** Returns the currently carried object, or nullptr. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
+	ACarryableObject* GetCarriedObject() const { return CarriedObject.Get(); }
+
+	/** Picks up the specified carryable object if not already carrying one. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
+	bool PickUpObject(ACarryableObject* ObjectToCarry);
+
+	/** Places the currently carried object into the specified slot if compatible. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
+	bool PlaceCarriedObjectInSlot(ACarrySlot* TargetSlot);
+
+	/** Drops the currently carried object onto the ground in front of the owner. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
+	bool DropCarriedObject();
 };
 
