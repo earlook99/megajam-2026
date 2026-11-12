@@ -80,3 +80,8 @@ DerivedDataCache/*
 # Secrets
 .env
 .env.*
+
+# IDE files (Rider, VS Code, Antigravity)
+.idea/
+.vscode/
+*.code-workspace
