@@ -1,0 +1,86 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "InteractableComponent.generated.h"
+
+class UUserWidget;
+class UWidgetComponent;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInteractedSignature, AActor*, Interactor);
+
+/**
+ * Attach this component to any object or NPC to make it interactable
+ * and display an interaction key prompt widget above it when the player is nearby.
+ */
+UCLASS(ClassGroup=(Interaction), meta=(BlueprintSpawnableComponent))
+class LITTLEGOD_API UInteractableComponent : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	UInteractableComponent();
+
+	/** Event fired when the player interacts with this component. */
+	UPROPERTY(BlueprintAssignable, Category = "Interaction")
+	FOnInteractedSignature OnInteracted;
+
+protected:
+	/** Widget class displayed above the object when the player is in range. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|UI")
+	TSubclassOf<UUserWidget> PromptWidgetClass;
+
+	/** Draw size of the floating prompt widget in screen space. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|UI")
+	FVector2D PromptDrawSize = FVector2D(160.0f, 50.0f);
+
+	/** Prompt text describing the interaction (e.g. "Interact", "Talk"). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+	FText PromptText;
+
+	/** Whether this object can currently be interacted with. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
+	bool bIsInteractable = true;
+
+	/** Maximum distance from which the player can interact with this object. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction", meta = (ClampMin = "50.0"))
+	float InteractionRadius = 250.0f;
+
+	/** Runtime widget component created at BeginPlay to show the prompt above this component. */
+	UPROPERTY(Transient)
+	TObjectPtr<UWidgetComponent> PromptWidgetComponent;
+
+	/** Whether this interactable is currently focused (looked at) by the player. */
+	bool bIsFocused = false;
+
+	virtual void BeginPlay() override;
+
+public:
+	/** Shows or hides the floating interaction prompt widget. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")
+	void SetPromptVisible(bool bNewVisible);
+
+	/** Updates the prompt highlight state when the player is looking at this object. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")
+	void SetPromptFocused(bool bNewFocused);
+
+	/** Executes the interaction callback. Currently delegates to OnInteracted and IInteractable::OnInteract. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	virtual void TriggerInteract(AActor* Interactor);
+
+	/** Returns true if the given actor is allowed to interact with this component. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	virtual bool CanInteract(AActor* Interactor) const;
+
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	FText GetPromptText() const { return PromptText; }
+
+	UFUNCTION(BlueprintPure, Category = "Interaction")
+	float GetInteractionRadius() const { return InteractionRadius; }
+
+	/** Set the prompt widget class at runtime or from construction if needed. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")
+	void SetPromptWidgetClass(TSubclassOf<UUserWidget> NewWidgetClass);
+};
