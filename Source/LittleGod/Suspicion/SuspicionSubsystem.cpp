@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Suspicion/SuspicionSubsystem.h"
+#include "Story/DialogueSubsystem.h"
 #include "LittleGod.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 
 bool USuspicionSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -11,7 +13,68 @@ bool USuspicionSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType)
 
 void USuspicionSubsystem::AddSuspicion(float Amount)
 {
+	if (IsSuspicionPaused())
+	{
+		return;
+	}
+
+	if (Amount > 0.0f && IsInSafeZone())
+	{
+		return;
+	}
+
 	ApplySuspicionValue(CurrentSuspicion + Amount);
+}
+
+void USuspicionSubsystem::SetSuspicionPaused(bool bNewPaused)
+{
+	bManuallyPaused = bNewPaused;
+}
+
+bool USuspicionSubsystem::IsSuspicionPaused() const
+{
+	if (bManuallyPaused)
+	{
+		return true;
+	}
+
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UDialogueSubsystem* DialogueSubsystem = World->GetSubsystem<UDialogueSubsystem>())
+		{
+			if (DialogueSubsystem->IsDialogueActive())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void USuspicionSubsystem::RegisterSafeZoneSource(const UObject* Source)
+{
+	if (IsValid(Source))
+	{
+		SafeZoneSources.Add(Source);
+	}
+}
+
+void USuspicionSubsystem::UnregisterSafeZoneSource(const UObject* Source)
+{
+	SafeZoneSources.Remove(Source);
+}
+
+bool USuspicionSubsystem::IsInSafeZone() const
+{
+	for (const TWeakObjectPtr<const UObject>& Source : SafeZoneSources)
+	{
+		if (Source.IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void USuspicionSubsystem::SetSuspicion(float NewSuspicion)

@@ -54,6 +54,26 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Suspicion")
 	FOnSuspicionMaxedSignature OnSuspicionMaxed;
 
+	/** Manually pauses or resumes suspicion changes via AddSuspicion. */
+	UFUNCTION(BlueprintCallable, Category = "Suspicion")
+	void SetSuspicionPaused(bool bNewPaused);
+
+	/** Returns true if suspicion is currently paused (manually or because dialogue is active). */
+	UFUNCTION(BlueprintPure, Category = "Suspicion")
+	bool IsSuspicionPaused() const;
+
+	/** Registers a safe-zone source (e.g., ASuspicionSafeVolume) that prevents suspicion from increasing. */
+	UFUNCTION(BlueprintCallable, Category = "Suspicion")
+	void RegisterSafeZoneSource(const UObject* Source);
+
+	/** Unregisters a previously registered safe-zone source. */
+	UFUNCTION(BlueprintCallable, Category = "Suspicion")
+	void UnregisterSafeZoneSource(const UObject* Source);
+
+	/** Returns true if the player is currently inside at least one active safe-zone source. */
+	UFUNCTION(BlueprintPure, Category = "Suspicion")
+	bool IsInSafeZone() const;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -62,5 +82,7 @@ private:
 
 	float CurrentSuspicion = 0.0f;
 	float MaxSuspicion = 100.0f;
+	bool bManuallyPaused = false;
+	TSet<TWeakObjectPtr<const UObject>> SafeZoneSources;
 };
 
