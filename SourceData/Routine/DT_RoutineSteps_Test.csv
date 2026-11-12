@@ -1,7 +1,7 @@
-Name,Routine,Start,Action,Target,Montage
-Normal_010,R_TestNormal,0,MoveTo,RoutinePointA,
-Normal_020,R_TestNormal,7,Act,RoutinePointA,/Game/Variant_Combat/Anims/AM_ComboAttack.AM_ComboAttack
-Normal_030,R_TestNormal,12,MoveTo,RoutinePointB,
-Normal_040,R_TestNormal,19,LookAt,RoutinePointC,
-Agreed_010,R_TestAgreed,0,MoveTo,RoutinePointC,
-Agreed_020,R_TestAgreed,8,Wait,RoutinePointC,
+Name,Routine,Start,Action,Target,Montage,Effect
+Normal_010,R_TestNormal,0,MoveTo,RoutinePointA,,
+Normal_020,R_TestNormal,7,Act,RoutinePointA,/Game/Variant_Combat/Anims/AM_ComboAttack.AM_ComboAttack,
+Normal_030,R_TestNormal,12,MoveTo,RoutinePointB,,
+Normal_040,R_TestNormal,19,LookAt,RoutinePointC,,
+Agreed_010,R_TestAgreed,0,MoveTo,RoutinePointC,,
+Agreed_020,R_TestAgreed,8,Wait,RoutinePointC,,

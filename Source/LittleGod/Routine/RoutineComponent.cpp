@@ -21,6 +21,8 @@ namespace
 	constexpr double ReissueInterval = 0.5;
 	constexpr double MinReissueRemaining = 0.2;
 	constexpr int32 MaxReissues = 5;
+	/** Follow re-issues its move only once the target is this much farther than FollowDistance, so it does not stutter at the edge. */
+	constexpr float FollowRepathHysteresis = 50.f;
 
 	FString ActionName(ERoutineAction Action)
 	{
@@ -142,6 +144,24 @@ void URoutineComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	bMovePending = false;
 	bReselect = true;
 	Super::EndPlay(EndPlayReason);
+}
+
+void URoutineComponent::SetSuspended(bool bInSuspended)
+{
+	if (bSuspended == bInSuspended)
+	{
+		return;
+	}
+	bSuspended = bInSuspended;
+
+	if (bSuspended)
+	{
+		EndStep();
+	}
+	else
+	{
+		MarkReselectRoutine();
+	}
 }
 
 void URoutineComponent::SetFrozen(bool bInFrozen)
@@ -346,7 +366,7 @@ void URoutineComponent::BuildSteps(FName RoutineName, const FRoutineRow& Row)
 void URoutineComponent::UpdateRoutine(double ClockTime, float DeltaTime)
 {
 	EnsureFinishedBound();
-	if (bFrozen)
+	if (bFrozen || bSuspended)
 	{
 		return;
 	}
@@ -491,8 +511,56 @@ bool URoutineComponent::IssueMove(const FVector& Dest, double Remaining)
 	return true;
 }
 
+bool URoutineComponent::IssueFollowMove(AActor* Goal)
+{
+	AAIController* Controller = GetAIController();
+	if (!Controller || !Goal)
+	{
+		return false;
+	}
+
+	EnsureFinishedBound();
+
+	// See IssueMove: the id must be dropped before RequestMove aborts the previous request.
+	ActiveMoveId = FAIRequestID::InvalidRequest;
+	bMovePending = false;
+
+	FAIMoveRequest MoveRequest(Goal);
+	MoveRequest.SetUsePathfinding(true);
+	MoveRequest.SetAllowPartialPath(true);
+	MoveRequest.SetNavigationFilter(Controller->GetDefaultNavigationFilterClass());
+	MoveRequest.SetAcceptanceRadius(FollowDistance);
+	MoveRequest.SetReachTestIncludesAgentRadius(false);
+	MoveRequest.SetReachTestIncludesGoalRadius(false);
+	MoveRequest.SetCanStrafe(false);
+
+	const FPathFollowingRequestResult Result = Controller->MoveTo(MoveRequest);
+	if (Result.Code == EPathFollowingRequestResult::Failed)
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("%s: follow MoveTo failed for %s."), *NpcId.ToString(), *GetNameSafe(Goal));
+		return false;
+	}
+	if (Result.Code != EPathFollowingRequestResult::RequestSuccessful || !HasBegunPlay())
+	{
+		return false;
+	}
+	ActiveMoveId = Result.MoveId;
+
+	if (UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement())
+	{
+		Movement->MaxWalkSpeed = MaxWalkSpeed;
+	}
+	return true;
+}
+
 void URoutineComponent::StopOwnMove()
 {
+	// Without a tracked move ours already finished, and whatever moves the NPC now belongs to someone else.
+	if (!ActiveMoveId.IsValid())
+	{
+		bMovePending = false;
+		return;
+	}
 	// OnPathFinished broadcasts synchronously from StopMovement, so the id must be dropped before stopping.
 	ActiveMoveId = FAIRequestID::InvalidRequest;
 	bMovePending = false;
@@ -562,6 +630,7 @@ void URoutineComponent::HandleMoveFinished(FAIRequestID RequestId, const FPathFo
 		// Release ownership: EndStep must not stop the other system's move, and nothing may re-issue ours.
 		bMoveIssued = false;
 		bMovePending = false;
+		bYielded = true;
 		return;
 	}
 
@@ -631,6 +700,10 @@ void URoutineComponent::StartStep(int32 Index, double AbsStart, double AbsEnd, d
 	ReissueCount = 0;
 	LastReissueClock = -1e9;
 	bYieldLogged = false;
+	bYielded = false;
+	bEffectApplied = false;
+	FollowAttempts = 0;
+	bFollowGaveUp = false;
 	StepMontage = nullptr;
 	StepPhase = EStepPhase::Doing;
 
@@ -678,6 +751,44 @@ void URoutineComponent::StartStep(int32 Index, double AbsStart, double AbsEnd, d
 
 	case ERoutineAction::LookAt:
 		break;
+
+	case ERoutineAction::Follow:
+		if (Target)
+		{
+			const bool bIssued = IssueFollowMove(Target);
+			if (HasBegunPlay())
+			{
+				bMoveIssued = bIssued;
+			}
+		}
+		break;
+	}
+
+	// A step that starts in catch-up applies its Effect on arrival, in TickStep.
+	if (HasBegunPlay() && StepIndex == Index && StepPhase == EStepPhase::Doing)
+	{
+		ApplyStepEffect();
+	}
+}
+
+void URoutineComponent::ApplyStepEffect()
+{
+	if (bEffectApplied || !Steps.IsValidIndex(StepIndex))
+	{
+		return;
+	}
+	bEffectApplied = true;
+
+	const FString Effect = Steps[StepIndex].Effect;
+	if (Effect.IsEmpty())
+	{
+		return;
+	}
+	// OnFlagChanged only marks reselect for this component, but other listeners run synchronously and may destroy this NPC
+	// or change its step; callers re-check after this returns.
+	if (UStoryStateSubsystem* Story = GetStory())
+	{
+		Story->ApplyEffect(Effect);
 	}
 }
 
@@ -736,6 +847,12 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 			if (!Controller || (!bMovePending && Controller->GetMoveStatus() == EPathFollowingStatus::Idle))
 			{
 				StepPhase = EStepPhase::Doing;
+				const int32 EffectStepIndex = StepIndex;
+				ApplyStepEffect();
+				if (!HasBegunPlay() || StepIndex != EffectStepIndex)
+				{
+					return;
+				}
 			}
 		}
 		if (StepPhase == EStepPhase::Doing && Action == ERoutineAction::Act && StepMontage && !IsStepMontagePlaying())
@@ -759,6 +876,41 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 				if (!bAlreadyWarned)
 				{
 					UE_LOG(LogRoutine, Warning, TEXT("%s: Act montage %s applies root motion; Act expects an in-place animation."), *NpcId.ToString(), *GetPathNameSafe(StepMontage));
+				}
+			}
+		}
+		break;
+
+	case ERoutineAction::Follow:
+		if (AActor* Target = StepTarget.Get())
+		{
+			AAIController* Controller = GetAIController();
+			const float Distance = FVector::Dist2D(Character->GetActorLocation(), Target->GetActorLocation());
+			const bool bOutOfRange = Distance > FollowDistance + FollowRepathHysteresis;
+			if (!bOutOfRange)
+			{
+				FollowAttempts = 0;
+				bFollowGaveUp = false;
+			}
+			// Success finishes the move once within FollowDistance, so it is re-issued when the target walks away.
+			// A move another system started is left alone.
+			if (Controller && !bYielded && !bFollowGaveUp && !ActiveMoveId.IsValid() && Controller->GetMoveStatus() == EPathFollowingStatus::Idle
+				&& ClockTime - LastReissueClock >= ReissueInterval && bOutOfRange)
+			{
+				if (FollowAttempts >= MaxReissues)
+				{
+					bFollowGaveUp = true;
+					UE_LOG(LogRoutine, Warning, TEXT("%s: step %d follow could not get within range after %d attempts; giving up for this step."), *NpcId.ToString(), StepIndex, FollowAttempts);
+				}
+				else
+				{
+					++FollowAttempts;
+					LastReissueClock = ClockTime;
+					const bool bIssued = IssueFollowMove(Target);
+					if (HasBegunPlay())
+					{
+						bMoveIssued = bIssued || bMoveIssued;
+					}
 				}
 			}
 		}

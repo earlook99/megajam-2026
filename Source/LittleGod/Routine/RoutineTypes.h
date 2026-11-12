@@ -15,7 +15,8 @@ enum class ERoutineAction : uint8
 	MoveTo,
 	Act,
 	LookAt,
-	Wait
+	Wait,
+	Follow
 };
 
 /** One routine of an NPC (table "routines", imported from CSV). Row name = routine id. */
@@ -63,13 +64,20 @@ struct FRoutineStepRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	ERoutineAction Action = ERoutineAction::Wait;
 
-	/** Actor tag of the target actor. Required by MoveTo and LookAt, optional for Act and Wait. */
+	/** Actor tag of the target actor. Required by MoveTo, LookAt and Follow, optional for Act and Wait. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FName Target;
 
 	/** Required by Act. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	TSoftObjectPtr<UAnimMontage> Montage;
+
+	/**
+	 * Applied via UStoryStateSubsystem::ApplyEffect once the step's action begins, i.e. after any catch-up move ends.
+	 * That move can end short of the target (blocked, off the navmesh), so this is not a guaranteed arrival. Empty = none.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString Effect;
 
 	virtual void OnPostDataImport(const UDataTable* InDataTable, const FName InRowName, TArray<FString>& OutCollectedImportProblems) override;
 };

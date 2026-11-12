@@ -55,6 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Routine")
 	float TurnRateDegrees = 360.f;
 
+	/** Follow keeps the NPC within this distance (2D) of the target. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Routine")
+	float FollowDistance = 150.f;
+
 	UFUNCTION(BlueprintPure, Category="Routine")
 	FName GetCurrentRoutineName() const { return CurrentRoutine; }
 
@@ -65,6 +69,16 @@ public:
 	/** Wait if no step is active. */
 	UFUNCTION(BlueprintPure, Category="Routine")
 	ERoutineAction GetCurrentAction() const;
+
+	/**
+	 * Another system takes over movement while suspended: no steps run, no moves are issued, no step effects are applied.
+	 * Independent of SetFrozen, which stops movement and animation. Resuming re-selects the routine from the current clock.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Routine")
+	void SetSuspended(bool bInSuspended);
+
+	UFUNCTION(BlueprintPure, Category="Routine")
+	bool IsSuspended() const { return bSuspended; }
 
 	/** Called by URoutineSubsystem. */
 	void UpdateRoutine(double ClockTime, float DeltaTime);
@@ -89,6 +103,8 @@ private:
 	void StartStep(int32 Index, double AbsStart, double AbsEnd, double ClockTime);
 	void TickStep(double ClockTime, float DeltaTime);
 	void EndStep();
+	/** Applies the step's Effect once per step start; call when the NPC is in place and the action begins. */
+	void ApplyStepEffect();
 
 	/**
 	 * Issues the move through MoveTo and sets MaxWalkSpeed from the path it returns.
@@ -96,6 +112,9 @@ private:
 	 * Returns true if a move is now in progress.
 	 */
 	bool IssueMove(const FVector& Dest, double Remaining);
+
+	/** Moves to the goal actor with MaxWalkSpeed, ending within FollowDistance. Returns true if a move is now in progress. */
+	bool IssueFollowMove(AActor* Goal);
 
 	/** Stops our own move without it counting as an early finish. */
 	void StopOwnMove();
@@ -136,6 +155,12 @@ private:
 	TEnumAsByte<EPathFollowingResult::Type> PendingResult = EPathFollowingResult::Invalid;
 	int32 ReissueCount = 0;
 	bool bYieldLogged = false;
+	/** Another system replaced our move this step; Follow must not take control back. */
+	bool bYielded = false;
+	bool bEffectApplied = false;
+	/** Follow move attempts since the NPC was last within range of the target. */
+	int32 FollowAttempts = 0;
+	bool bFollowGaveUp = false;
 	double LastReissueClock = 0.0;
 
 	TWeakObjectPtr<UPathFollowingComponent> BoundPathFollowing;
@@ -149,6 +174,7 @@ private:
 	TSet<FName> WarnedTargets;
 	TSet<TObjectKey<UAnimMontage>> WarnedRootMotionMontages;
 
+	bool bSuspended = false;
 	bool bFrozen = false;
 	float SavedTimeDilation = 1.f;
 	bool bMovePaused = false;
