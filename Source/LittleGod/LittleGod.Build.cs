@@ -19,7 +19,8 @@ public class LittleGod : ModuleRules
 			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
-			"DeveloperSettings"
+			"DeveloperSettings",
+			"NavigationSystem"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
@@ -27,6 +28,7 @@ public class LittleGod : ModuleRules
 		PublicIncludePaths.AddRange(new string[] {
 			"LittleGod",
 			"LittleGod/Story",
+			"LittleGod/Routine",
 			"LittleGod/Variant_Platforming",
 			"LittleGod/Variant_Platforming/Animation",
 			"LittleGod/Variant_Combat",

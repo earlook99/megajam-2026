@@ -1,0 +1,3 @@
+Name,Npc,Condition,Priority,Cycle,Offset
+R_TestNormal,TestNpc,!AgreedToHelp,0,24,0
+R_TestAgreed,TestNpc,AgreedToHelp,1,16,0

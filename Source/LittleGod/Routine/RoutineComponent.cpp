@@ -1,0 +1,821 @@
+#include "RoutineComponent.h"
+#include "RoutineSubsystem.h"
+#include "StoryStateSubsystem.h"
+#include "AIController.h"
+#include "EngineUtils.h"
+#include "NavigationData.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/DataTable.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Navigation/PathFollowingComponent.h"
+
+namespace
+{
+	constexpr double SameStepTolerance = 1e-3;
+	constexpr float MontageBlendOutTime = 0.2f;
+	constexpr double ReissueInterval = 0.5;
+	constexpr double MinReissueRemaining = 0.2;
+	constexpr int32 MaxReissues = 5;
+
+	FString ActionName(ERoutineAction Action)
+	{
+		return StaticEnum<ERoutineAction>()->GetNameStringByValue(static_cast<int64>(Action));
+	}
+
+	/** Row maps are reinterpret_cast to the row type, so the table must really use it. */
+	bool TableUsesRowStruct(const UDataTable* Table, const UScriptStruct* Expected, bool& bWarned, const AActor* Owner, const TCHAR* Label)
+	{
+		const UScriptStruct* Actual = Table->GetRowStruct();
+		if (Actual && Actual->IsChildOf(Expected))
+		{
+			return true;
+		}
+		if (!bWarned)
+		{
+			bWarned = true;
+			UE_LOG(LogRoutine, Warning, TEXT("%s: %s %s must use row struct %s (has %s); treating it as empty."),
+				*GetNameSafe(Owner), Label, *GetNameSafe(Table), *Expected->GetName(), *GetNameSafe(Actual));
+		}
+		return false;
+	}
+}
+
+URoutineComponent::URoutineComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+ERoutineAction URoutineComponent::GetCurrentAction() const
+{
+	return Steps.IsValidIndex(StepIndex) ? Steps[StepIndex].Action : ERoutineAction::Wait;
+}
+
+ACharacter* URoutineComponent::GetCharacter() const
+{
+	return Cast<ACharacter>(GetOwner());
+}
+
+AAIController* URoutineComponent::GetAIController() const
+{
+	const ACharacter* Character = GetCharacter();
+	return Character ? Cast<AAIController>(Character->GetController()) : nullptr;
+}
+
+UStoryStateSubsystem* URoutineComponent::GetStory() const
+{
+	const UWorld* World = GetWorld();
+	UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	return GameInstance ? GameInstance->GetSubsystem<UStoryStateSubsystem>() : nullptr;
+}
+
+void URoutineComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (!bWarnedSetup)
+	{
+		bWarnedSetup = true;
+		if (!GetCharacter())
+		{
+			UE_LOG(LogRoutine, Warning, TEXT("%s: owner is not a Character; routine will not run."), *GetNameSafe(GetOwner()));
+		}
+		else if (!GetAIController())
+		{
+			UE_LOG(LogRoutine, Warning, TEXT("%s: owner has no AIController; routine will not run."), *GetNameSafe(GetOwner()));
+		}
+
+		const UCharacterMovementComponent* Movement = GetCharacter() ? GetCharacter()->GetCharacterMovement() : nullptr;
+		if (Movement)
+		{
+			const FNavMovementProperties& NavProps = Movement->GetNavMovementProperties();
+			if (NavProps.bUseAccelerationForPaths && !NavProps.bUseFixedBrakingDistanceForPaths)
+			{
+				UE_LOG(LogRoutine, Warning, TEXT("%s: movement uses acceleration for paths with speed-based braking; MaxWalkSpeed is set after the move request, so arrival timing assumes direct-velocity path following."), *GetNameSafe(GetOwner()));
+			}
+		}
+	}
+
+	bReselect = true;
+	if (URoutineSubsystem* Subsystem = GetWorld() ? GetWorld()->GetSubsystem<URoutineSubsystem>() : nullptr)
+	{
+		Subsystem->RegisterComponent(this);
+	}
+}
+
+void URoutineComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (URoutineSubsystem* Subsystem = GetWorld() ? GetWorld()->GetSubsystem<URoutineSubsystem>() : nullptr)
+	{
+		Subsystem->UnregisterComponent(this);
+	}
+
+	UnbindFinished();
+
+	// When only this component is removed the pawn stays possessed, so EndStep's StopMovement aborts a paused move and the
+	// unfreeze below finds nothing to resume. That StopMovement (and ResumeMove) fires callbacks synchronously; if one destroys
+	// the pawn, AActor::EndPlay calls this EndPlay again before we reach Super. The nested call does the whole cleanup including
+	// Super, so the outer call must stop as soon as HasBegunPlay() is false.
+	// When the pawn ends play, the controller is detached first (Pawn.cpp EndPlay/Destroyed) and AAIController::OnUnPossess
+	// cleans up path following, so there is no controller here and nothing to stop.
+	EndStep();
+	if (!HasBegunPlay())
+	{
+		return;
+	}
+	SetFrozen(false);
+	if (!HasBegunPlay())
+	{
+		return;
+	}
+
+	StepPhase = EStepPhase::Doing;
+	StepStart = 0.0;
+	StepEnd = 0.0;
+	CurrentRoutine = NAME_None;
+	Steps.Reset();
+	bMovePaused = false;
+	bMovePending = false;
+	bReselect = true;
+	Super::EndPlay(EndPlayReason);
+}
+
+void URoutineComponent::SetFrozen(bool bInFrozen)
+{
+	if (bFrozen == bInFrozen)
+	{
+		return;
+	}
+	bFrozen = bInFrozen;
+
+	// Without a Character the routine never runs, so there is nothing to freeze.
+	ACharacter* Owner = GetCharacter();
+	if (!Owner)
+	{
+		return;
+	}
+
+	const AAIController* Controller = GetAIController();
+	UPathFollowingComponent* PathFollowing = Controller ? Controller->GetPathFollowingComponent() : nullptr;
+
+	if (bFrozen)
+	{
+		// Path following's block detection uses undilated time, so zero dilation alone would end the move as Blocked.
+		if (PathFollowing && PathFollowing->GetStatus() != EPathFollowingStatus::Idle)
+		{
+			PausedRequestId = PathFollowing->GetCurrentRequestId();
+			PathFollowing->PauseMove(PausedRequestId, EPathFollowingVelocityMode::Keep);
+			bMovePaused = true;
+		}
+		SavedTimeDilation = Owner->CustomTimeDilation;
+		Owner->CustomTimeDilation = 0.f;
+	}
+	else
+	{
+		Owner->CustomTimeDilation = SavedTimeDilation;
+		if (bMovePaused)
+		{
+			bMovePaused = false;
+			// ResumeMove only checks the request id; if the move ended during the pause, resuming would report OffPath.
+			if (PathFollowing && PathFollowing->GetStatus() == EPathFollowingStatus::Paused)
+			{
+				PathFollowing->ResumeMove(PausedRequestId);
+			}
+		}
+	}
+}
+
+AActor* URoutineComponent::ResolveTarget(FName Tag)
+{
+	if (Tag.IsNone())
+	{
+		return nullptr;
+	}
+	if (const TWeakObjectPtr<AActor>* Cached = TargetCache.Find(Tag))
+	{
+		if (AActor* Actor = Cached->Get())
+		{
+			return Actor;
+		}
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (It->Tags.Contains(Tag))
+			{
+				TargetCache.Add(Tag, *It);
+				return *It;
+			}
+		}
+	}
+
+	TargetCache.Remove(Tag);
+	bool bAlreadyWarned = false;
+	WarnedTargets.Add(Tag, &bAlreadyWarned);
+	if (!bAlreadyWarned)
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("%s: no actor with tag '%s' found."), *GetNameSafe(GetOwner()), *Tag.ToString());
+	}
+	return nullptr;
+}
+
+void URoutineComponent::SelectRoutine(double ClockTime)
+{
+	const FRoutineRow* BestRow = nullptr;
+	FName BestName;
+	bool bTie = false;
+
+	if (RoutineTable && TableUsesRowStruct(RoutineTable, FRoutineRow::StaticStruct(), bWarnedRoutineTable, GetOwner(), TEXT("RoutineTable")))
+	{
+		const UStoryStateSubsystem* Story = GetStory();
+		for (const TPair<FName, uint8*>& Pair : RoutineTable->GetRowMap())
+		{
+			const FRoutineRow* Row = reinterpret_cast<const FRoutineRow*>(Pair.Value);
+			if (!Row || Row->Npc != NpcId)
+			{
+				continue;
+			}
+			const bool bConditionHolds = Row->Condition.IsEmpty() || (Story && Story->EvaluateCondition(Row->Condition));
+			if (!bConditionHolds)
+			{
+				continue;
+			}
+
+			if (!BestRow || Row->Priority > BestRow->Priority)
+			{
+				BestRow = Row;
+				BestName = Pair.Key;
+				bTie = false;
+			}
+			else if (Row->Priority == BestRow->Priority)
+			{
+				bTie = true;
+				if (Pair.Key.LexicalLess(BestName))
+				{
+					BestRow = Row;
+					BestName = Pair.Key;
+				}
+			}
+		}
+	}
+
+	if (bTie && BestName != CurrentRoutine)
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("%s: several routines share the top priority; using '%s' (smallest row name)."), *NpcId.ToString(), *BestName.ToString());
+	}
+
+	if (!BestRow)
+	{
+		if (!CurrentRoutine.IsNone())
+		{
+			EndStep();
+			if (!HasBegunPlay())
+			{
+				return;
+			}
+			StepIndex = INDEX_NONE;
+			CurrentRoutine = NAME_None;
+			Steps.Reset();
+			UE_LOG(LogRoutine, Log, TEXT("%s: no routine matches, idling. clock=%.2f"), *NpcId.ToString(), ClockTime);
+		}
+		return;
+	}
+
+	if (BestName == CurrentRoutine)
+	{
+		return;
+	}
+
+	EndStep();
+	if (!HasBegunPlay())
+	{
+		return;
+	}
+	StepIndex = INDEX_NONE;
+	CurrentRoutine = BestName;
+	BuildSteps(BestName, *BestRow);
+	UE_LOG(LogRoutine, Log, TEXT("%s: routine '%s' selected (priority %d, cycle %.2f, offset %.2f, %d steps). clock=%.2f"),
+		*NpcId.ToString(), *BestName.ToString(), BestRow->Priority, Cycle, Offset, Steps.Num(), ClockTime);
+}
+
+void URoutineComponent::BuildSteps(FName RoutineName, const FRoutineRow& Row)
+{
+	Cycle = Row.Cycle;
+	Offset = Row.Offset;
+	Steps.Reset();
+
+	if (Cycle <= 0.f)
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("Routine '%s': Cycle must be > 0; it will not run."), *RoutineName.ToString());
+		return;
+	}
+
+	if (StepTable && TableUsesRowStruct(StepTable, FRoutineStepRow::StaticStruct(), bWarnedStepTable, GetOwner(), TEXT("StepTable")))
+	{
+		for (const TPair<FName, uint8*>& Pair : StepTable->GetRowMap())
+		{
+			const FRoutineStepRow* Step = reinterpret_cast<const FRoutineStepRow*>(Pair.Value);
+			if (!Step || Step->Routine != RoutineName)
+			{
+				continue;
+			}
+			if (Step->Start < 0.f || Step->Start >= Cycle)
+			{
+				UE_LOG(LogRoutine, Warning, TEXT("Step '%s' of routine '%s': Start %.2f is outside [0, %.2f); ignored."),
+					*Pair.Key.ToString(), *RoutineName.ToString(), Step->Start, Cycle);
+				continue;
+			}
+			Steps.Add(*Step);
+		}
+	}
+
+	Steps.StableSort([](const FRoutineStepRow& A, const FRoutineStepRow& B) { return A.Start < B.Start; });
+
+	if (Steps.IsEmpty())
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("Routine '%s' has no steps."), *RoutineName.ToString());
+	}
+}
+
+void URoutineComponent::UpdateRoutine(double ClockTime, float DeltaTime)
+{
+	EnsureFinishedBound();
+	if (bFrozen)
+	{
+		return;
+	}
+	if (bReselect)
+	{
+		bReselect = false;
+		SelectRoutine(ClockTime);
+		if (!HasBegunPlay())
+		{
+			return;
+		}
+	}
+	if (CurrentRoutine.IsNone() || Steps.IsEmpty() || !GetCharacter() || !GetAIController())
+	{
+		return;
+	}
+
+	const double Shifted = ClockTime + Offset;
+	double Phase = FMath::Fmod(Shifted, static_cast<double>(Cycle));
+	if (Phase < 0.0)
+	{
+		Phase += Cycle;
+	}
+	const double CycleStart = Shifted - Phase;
+
+	int32 Index = INDEX_NONE;
+	for (int32 i = 0; i < Steps.Num(); ++i)
+	{
+		if (Steps[i].Start <= Phase)
+		{
+			Index = i;
+		}
+	}
+
+	double AbsStart;
+	if (Index == INDEX_NONE)
+	{
+		// Before the first step: the last step of the previous cycle is still running.
+		Index = Steps.Num() - 1;
+		AbsStart = CycleStart - Cycle + Steps[Index].Start - Offset;
+	}
+	else
+	{
+		AbsStart = CycleStart + Steps[Index].Start - Offset;
+	}
+
+	const double Duration = (Index + 1 < Steps.Num())
+		? Steps[Index + 1].Start - Steps[Index].Start
+		: Cycle - Steps[Index].Start + Steps[0].Start;
+	const double AbsEnd = AbsStart + Duration;
+
+	if (Index != StepIndex || FMath::Abs(AbsStart - StepStart) > SameStepTolerance)
+	{
+		// Both calls can fire synchronous callbacks that destroy this NPC (EndPlay resets the steps).
+		EndStep();
+		if (!HasBegunPlay())
+		{
+			return;
+		}
+		StartStep(Index, AbsStart, AbsEnd, ClockTime);
+		if (!HasBegunPlay() || !Steps.IsValidIndex(StepIndex))
+		{
+			return;
+		}
+	}
+
+	TickStep(ClockTime, DeltaTime);
+}
+
+bool URoutineComponent::IssueMove(const FVector& Dest, double Remaining)
+{
+	AAIController* Controller = GetAIController();
+	if (!Controller)
+	{
+		return false;
+	}
+
+	EnsureFinishedBound();
+
+	// RequestMove ends an active request as Aborted|NewRequest without stopping movement. Drop the id first so that
+	// finish, and the immediate finishes of failed or already-at-goal requests, are not mistaken for an early end.
+	ActiveMoveId = FAIRequestID::InvalidRequest;
+	bMovePending = false;
+
+	FAIMoveRequest MoveRequest(Dest);
+	MoveRequest.SetUsePathfinding(true);
+	MoveRequest.SetAllowPartialPath(true);
+	MoveRequest.SetProjectGoalLocation(false);
+	MoveRequest.SetNavigationFilter(Controller->GetDefaultNavigationFilterClass());
+	MoveRequest.SetAcceptanceRadius(AcceptanceRadius);
+	MoveRequest.SetReachTestIncludesAgentRadius(false);
+	MoveRequest.SetCanStrafe(false);
+
+	FNavPathSharedPtr Path;
+	const FPathFollowingRequestResult Result = Controller->MoveTo(MoveRequest, &Path);
+	if (Result.Code == EPathFollowingRequestResult::Failed)
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("%s: MoveTo failed for (%s)."), *NpcId.ToString(), *Dest.ToString());
+		return false;
+	}
+	if (Result.Code != EPathFollowingRequestResult::RequestSuccessful)
+	{
+		return false;
+	}
+	// RequestMove's abort of the previous request can fire callbacks that destroy this NPC.
+	if (!HasBegunPlay())
+	{
+		return false;
+	}
+	ActiveMoveId = Result.MoveId;
+
+	ACharacter* Character = GetCharacter();
+	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	if (!Movement)
+	{
+		return true;
+	}
+
+	if (Remaining <= 0.0)
+	{
+		Movement->MaxWalkSpeed = MaxWalkSpeed;
+		return true;
+	}
+
+	float PathLength = FVector::Dist(Character->GetActorLocation(), Dest);
+	if (!Path.IsValid() || !Path->IsValid())
+	{
+		UE_LOG(LogRoutine, Warning, TEXT("%s: no path returned for (%s); using straight distance."), *NpcId.ToString(), *Dest.ToString());
+	}
+	else
+	{
+		PathLength = static_cast<float>(Path->GetLength());
+		if (Path->IsPartial())
+		{
+			UE_LOG(LogRoutine, Warning, TEXT("%s: only a partial path to (%s) exists."), *NpcId.ToString(), *Dest.ToString());
+		}
+	}
+
+	const float Speed = FMath::Clamp(PathLength / static_cast<float>(FMath::Max(Remaining, 0.1)), MinWalkSpeed, MaxWalkSpeed);
+	Movement->MaxWalkSpeed = Speed;
+	UE_LOG(LogRoutine, Log, TEXT("%s: move path length %.1f, remaining %.2fs, speed %.1f"), *NpcId.ToString(), PathLength, Remaining, Speed);
+	return true;
+}
+
+void URoutineComponent::StopOwnMove()
+{
+	// OnPathFinished broadcasts synchronously from StopMovement, so the id must be dropped before stopping.
+	ActiveMoveId = FAIRequestID::InvalidRequest;
+	bMovePending = false;
+	if (AAIController* Controller = GetAIController())
+	{
+		Controller->StopMovement();
+	}
+}
+
+void URoutineComponent::EnsureFinishedBound()
+{
+	const AAIController* Controller = GetAIController();
+	UPathFollowingComponent* PathFollowing = Controller ? Controller->GetPathFollowingComponent() : nullptr;
+	if (PathFollowing == BoundPathFollowing.Get())
+	{
+		return;
+	}
+
+	UnbindFinished();
+	// A move tracked on the old component is gone with it, without a finish broadcast.
+	if (ActiveMoveId.IsValid())
+	{
+		MarkMoveLost();
+	}
+	if (PathFollowing)
+	{
+		FinishedHandle = PathFollowing->OnRequestFinished.AddUObject(this, &URoutineComponent::HandleMoveFinished);
+		BoundPathFollowing = PathFollowing;
+	}
+}
+
+void URoutineComponent::MarkMoveLost()
+{
+	ActiveMoveId = FAIRequestID::InvalidRequest;
+	bMovePending = true;
+	PendingResult = EPathFollowingResult::Aborted;
+	// Not a failing move, so the re-issue interval does not apply; the cap and the remaining-time check still do.
+	LastReissueClock = -1e9;
+}
+
+void URoutineComponent::UnbindFinished()
+{
+	if (UPathFollowingComponent* Bound = BoundPathFollowing.Get())
+	{
+		Bound->OnRequestFinished.Remove(FinishedHandle);
+	}
+	FinishedHandle.Reset();
+	BoundPathFollowing.Reset();
+}
+
+void URoutineComponent::HandleMoveFinished(FAIRequestID RequestId, const FPathFollowingResult& Result)
+{
+	if (!ActiveMoveId.IsValid() || RequestId.GetID() != ActiveMoveId.GetID())
+	{
+		return;
+	}
+	ActiveMoveId = FAIRequestID::InvalidRequest;
+
+	// NewRequest is only set on Aborted finishes caused by another move request: someone else took control of this NPC.
+	if (Result.HasFlag(FPathFollowingResultFlags::NewRequest))
+	{
+		if (!bYieldLogged)
+		{
+			bYieldLogged = true;
+			UE_LOG(LogRoutine, Log, TEXT("%s: step %d move was replaced by another request; yielding control."), *NpcId.ToString(), StepIndex);
+		}
+		// Release ownership: EndStep must not stop the other system's move, and nothing may re-issue ours.
+		bMoveIssued = false;
+		bMovePending = false;
+		return;
+	}
+
+	// Partial paths finish as Success, so Success never re-issues. Only record here; the delegate fires from inside engine code.
+	switch (Result.Code)
+	{
+	case EPathFollowingResult::Blocked:
+	case EPathFollowingResult::OffPath:
+	case EPathFollowingResult::Aborted:
+	case EPathFollowingResult::Invalid:
+		bMovePending = true;
+		PendingResult = Result.Code;
+		break;
+	default:
+		break;
+	}
+}
+
+void URoutineComponent::ProcessPendingMove(double ClockTime)
+{
+	const AActor* Target = StepTarget.Get();
+	const bool bRoutineMove = Steps[StepIndex].Action == ERoutineAction::MoveTo;
+	if (!Target || !(bRoutineMove || StepPhase == EStepPhase::CatchUp))
+	{
+		bMovePending = false;
+		return;
+	}
+
+	const double Remaining = StepEnd - ClockTime;
+	if (Remaining < MinReissueRemaining)
+	{
+		bMovePending = false;
+		UE_LOG(LogRoutine, Log, TEXT("%s: step %d move ended early; %.2fs left, not re-issuing."), *NpcId.ToString(), StepIndex, Remaining);
+		return;
+	}
+	if (ReissueCount >= MaxReissues)
+	{
+		bMovePending = false;
+		UE_LOG(LogRoutine, Warning, TEXT("%s: step %d reached the cap of %d move re-issues; giving up."), *NpcId.ToString(), StepIndex, MaxReissues);
+		return;
+	}
+	if (ClockTime - LastReissueClock < ReissueInterval)
+	{
+		return;
+	}
+
+	++ReissueCount;
+	LastReissueClock = ClockTime;
+	bMovePending = false;
+	UE_LOG(LogRoutine, Log, TEXT("%s: step %d move ended early (%s); re-issue %d/%d, %.2fs left."), *NpcId.ToString(), StepIndex,
+		*StaticEnum<EPathFollowingResult::Type>()->GetNameStringByValue(PendingResult), ReissueCount, MaxReissues, Remaining);
+	const bool bIssued = IssueMove(Target->GetActorLocation(), bRoutineMove ? Remaining : 0.0);
+	if (HasBegunPlay())
+	{
+		bMoveIssued = bIssued;
+	}
+}
+
+void URoutineComponent::StartStep(int32 Index, double AbsStart, double AbsEnd, double ClockTime)
+{
+	StepIndex = Index;
+	StepStart = AbsStart;
+	StepEnd = AbsEnd;
+	bMoveIssued = false;
+	ActiveMoveId = FAIRequestID::InvalidRequest;
+	bMovePending = false;
+	ReissueCount = 0;
+	LastReissueClock = -1e9;
+	bYieldLogged = false;
+	StepMontage = nullptr;
+	StepPhase = EStepPhase::Doing;
+
+	// Copy what is needed: IssueMove can fire callbacks that destroy this NPC and reset Steps.
+	const ERoutineAction Action = Steps[Index].Action;
+	AActor* Target = ResolveTarget(Steps[Index].Target);
+	StepTarget = Target;
+
+	UE_LOG(LogRoutine, Log, TEXT("%s: routine '%s' step %d start: action=%s target=%s clock=%.2f stepStart=%.2f stepEnd=%.2f"),
+		*NpcId.ToString(), *CurrentRoutine.ToString(), Index, *ActionName(Action), *Steps[Index].Target.ToString(), ClockTime, AbsStart, AbsEnd);
+
+	ACharacter* Character = GetCharacter();
+	switch (Action)
+	{
+	case ERoutineAction::MoveTo:
+		if (Target)
+		{
+			const bool bIssued = IssueMove(Target->GetActorLocation(), AbsEnd - ClockTime);
+			if (HasBegunPlay())
+			{
+				bMoveIssued = bIssued;
+			}
+		}
+		break;
+
+	case ERoutineAction::Act:
+		StepMontage = Steps[Index].Montage.LoadSynchronous();
+		[[fallthrough]];
+	case ERoutineAction::Wait:
+		if (Target && FVector::Dist2D(Character->GetActorLocation(), Target->GetActorLocation()) > PositionTolerance)
+		{
+			const bool bIssued = IssueMove(Target->GetActorLocation(), 0.0);
+			if (!HasBegunPlay())
+			{
+				return;
+			}
+			bMoveIssued = bIssued;
+			if (bMoveIssued)
+			{
+				StepPhase = EStepPhase::CatchUp;
+				UE_LOG(LogRoutine, Log, TEXT("%s: catching up to target at speed %.1f"), *NpcId.ToString(), MaxWalkSpeed);
+			}
+		}
+		break;
+
+	case ERoutineAction::LookAt:
+		break;
+	}
+}
+
+void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
+{
+	if (!Steps.IsValidIndex(StepIndex))
+	{
+		return;
+	}
+	ACharacter* Character = GetCharacter();
+
+	// ActiveMoveId is valid only while our move is in flight (every finish we see or cause clears it first). If path following
+	// no longer runs that request, it was reset without a broadcast (e.g. AAIController::OnUnPossess -> Cleanup -> Reset).
+	// A paused move keeps its request id and status Paused, so a freeze never looks like a loss.
+	if (ActiveMoveId.IsValid())
+	{
+		const AAIController* Controller = GetAIController();
+		const UPathFollowingComponent* PathFollowing = Controller ? Controller->GetPathFollowingComponent() : nullptr;
+		if (!PathFollowing || PathFollowing->GetStatus() == EPathFollowingStatus::Idle
+			|| PathFollowing->GetCurrentRequestId().GetID() != ActiveMoveId.GetID())
+		{
+			MarkMoveLost();
+		}
+	}
+
+	if (bMovePending)
+	{
+		ProcessPendingMove(ClockTime);
+		// The re-issue can fire callbacks that destroy this NPC.
+		if (!HasBegunPlay() || !Steps.IsValidIndex(StepIndex))
+		{
+			return;
+		}
+	}
+	const ERoutineAction Action = Steps[StepIndex].Action;
+
+	switch (Action)
+	{
+	case ERoutineAction::MoveTo:
+	case ERoutineAction::Wait:
+	case ERoutineAction::Act:
+		if (StepPhase == EStepPhase::CatchUp)
+		{
+			AAIController* Controller = GetAIController();
+			// Start the step only once the move has finished, so a montage never plays while walking.
+			if (!StepTarget.IsValid() && Controller && bMoveIssued)
+			{
+				StopOwnMove();
+				if (!HasBegunPlay() || !Steps.IsValidIndex(StepIndex))
+				{
+					return;
+				}
+			}
+			// A move waiting to be re-issued is Idle in between; that must not count as arrived. A move another system took over
+			// (or one still running after the target vanished) also blocks the step until it ends.
+			if (!Controller || (!bMovePending && Controller->GetMoveStatus() == EPathFollowingStatus::Idle))
+			{
+				StepPhase = EStepPhase::Doing;
+			}
+		}
+		if (StepPhase == EStepPhase::Doing && Action == ERoutineAction::Act && StepMontage && !IsStepMontagePlaying())
+		{
+			Character->PlayAnimMontage(StepMontage);
+			// OnMontageStarted fires synchronously and may destroy this NPC.
+			if (!HasBegunPlay())
+			{
+				return;
+			}
+			// Act is an in-place action. IsPlayingRootMotion reflects the AnimBP's root motion mode, and the root motion
+			// montage instance must be this step's montage, so this only warns when it really moves the NPC off its target
+			// (it drifts further on every replay).
+			const USkeletalMeshComponent* Mesh = Character->GetMesh();
+			const UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+			const FAnimMontageInstance* RootMotionInstance = AnimInstance ? AnimInstance->GetRootMotionMontageInstance() : nullptr;
+			if (RootMotionInstance && RootMotionInstance->Montage == StepMontage && Mesh->IsPlayingRootMotion())
+			{
+				bool bAlreadyWarned = false;
+				WarnedRootMotionMontages.Add(StepMontage, &bAlreadyWarned);
+				if (!bAlreadyWarned)
+				{
+					UE_LOG(LogRoutine, Warning, TEXT("%s: Act montage %s applies root motion; Act expects an in-place animation."), *NpcId.ToString(), *GetPathNameSafe(StepMontage));
+				}
+			}
+		}
+		break;
+
+	case ERoutineAction::LookAt:
+		if (const AActor* Target = StepTarget.Get())
+		{
+			const FVector ToTarget = Target->GetActorLocation() - Character->GetActorLocation();
+			if (!ToTarget.IsNearlyZero())
+			{
+				FRotator Rotation = Character->GetActorRotation();
+				Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, ToTarget.Rotation().Yaw, TurnRateDegrees * DeltaTime);
+				Character->SetActorRotation(Rotation);
+			}
+		}
+		break;
+	}
+}
+
+bool URoutineComponent::IsStepMontagePlaying() const
+{
+	const ACharacter* Character = GetCharacter();
+	const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+	UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	return AnimInstance && StepMontage && AnimInstance->Montage_IsPlaying(StepMontage);
+}
+
+void URoutineComponent::EndStep()
+{
+	if (!Steps.IsValidIndex(StepIndex))
+	{
+		return;
+	}
+
+	if (bMoveIssued)
+	{
+		StopOwnMove();
+		// ReceiveMoveCompleted may have destroyed this NPC; its EndPlay already ended the step.
+		if (!Steps.IsValidIndex(StepIndex))
+		{
+			return;
+		}
+	}
+	bMovePending = false;
+	if (StepMontage)
+	{
+		const ACharacter* Character = GetCharacter();
+		const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+		if (UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr)
+		{
+			AnimInstance->Montage_Stop(MontageBlendOutTime, StepMontage);
+		}
+	}
+
+	bMoveIssued = false;
+	StepMontage = nullptr;
+	StepTarget.Reset();
+	StepIndex = INDEX_NONE;
+}
