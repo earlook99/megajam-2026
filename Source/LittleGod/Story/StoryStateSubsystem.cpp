@@ -1,6 +1,8 @@
 #include "StoryStateSubsystem.h"
 #include "DialogueLineTypes.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogStoryState, Log, All);
+
 void UStoryStateSubsystem::SetFlag(FName Flag, bool bValue)
 {
 	if (Flag.IsNone())
@@ -22,7 +24,7 @@ void UStoryStateSubsystem::SetFlag(FName Flag, bool bValue)
 
 	if (bChanged)
 	{
-		OnFlagChanged.Broadcast(Flag, bValue);
+		NotifyFlagChanged(Flag, bValue);
 	}
 }
 
@@ -33,12 +35,50 @@ bool UStoryStateSubsystem::HasFlag(FName Flag) const
 
 void UStoryStateSubsystem::ResetAllFlags()
 {
+	RestoreFlags(TArray<FName>());
+}
+
+TArray<FName> UStoryStateSubsystem::GetAllFlags() const
+{
+	return Flags.Array();
+}
+
+void UStoryStateSubsystem::RestoreFlags(const TArray<FName>& SavedFlags)
+{
+	TSet<FName> NewFlags;
+	for (const FName& Flag : SavedFlags)
+	{
+		if (!Flag.IsNone())
+		{
+			NewFlags.Add(Flag);
+		}
+	}
+
+	// Commit the whole new state before broadcasting so listeners never see a half-restored set.
 	const TSet<FName> OldFlags = MoveTemp(Flags);
-	Flags.Reset();
+	Flags = NewFlags;
+
+	// A listener may change flags mid-broadcast; skip changes it already superseded (its SetFlag notified them).
 	for (const FName& Flag : OldFlags)
 	{
-		OnFlagChanged.Broadcast(Flag, false);
+		if (!NewFlags.Contains(Flag) && !Flags.Contains(Flag))
+		{
+			NotifyFlagChanged(Flag, false);
+		}
 	}
+	for (const FName& Flag : NewFlags)
+	{
+		if (!OldFlags.Contains(Flag) && Flags.Contains(Flag))
+		{
+			NotifyFlagChanged(Flag, true);
+		}
+	}
+}
+
+void UStoryStateSubsystem::NotifyFlagChanged(FName Flag, bool bNewValue)
+{
+	UE_LOG(LogStoryState, Log, TEXT("Flag %s = %s"), *Flag.ToString(), bNewValue ? TEXT("true") : TEXT("false"));
+	OnFlagChanged.Broadcast(Flag, bNewValue);
 }
 
 bool UStoryStateSubsystem::EvaluateCondition(const FString& Condition) const

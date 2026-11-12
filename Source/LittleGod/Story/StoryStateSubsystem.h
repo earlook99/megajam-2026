@@ -23,6 +23,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Story")
 	void ResetAllFlags();
 
+	/** All flags currently set, e.g. to save a checkpoint. Order is unspecified. */
+	UFUNCTION(BlueprintPure, Category="Story")
+	TArray<FName> GetAllFlags() const;
+
+	/** Replaces every flag with SavedFlags, e.g. to load a checkpoint. Broadcasts OnFlagChanged for each flag that changes, skipping changes a listener has already superseded. */
+	UFUNCTION(BlueprintCallable, Category="Story")
+	void RestoreFlags(const TArray<FName>& SavedFlags);
+
 	/** Comma-separated flag tokens, AND. "!" prefix negates. Empty = true. */
 	UFUNCTION(BlueprintPure, Category="Story")
 	bool EvaluateCondition(const FString& Condition) const;
@@ -35,6 +43,8 @@ public:
 	FOnFlagChanged OnFlagChanged;
 
 private:
+
+	void NotifyFlagChanged(FName Flag, bool bNewValue);
 
 	TSet<FName> Flags;
 };
