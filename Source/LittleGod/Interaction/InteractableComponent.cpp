@@ -7,6 +7,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Engine.h"
+#include "LittleGod.h"
 
 UInteractableComponent::UInteractableComponent()
 {
@@ -35,7 +36,9 @@ void UInteractableComponent::BeginPlay()
 				PromptWidgetComponent->SetWidgetClass(PromptWidgetClass);
 			}
 
+			// Registering during the owner's BeginPlay runs the widget component's BeginPlay, which creates the widget.
 			PromptWidgetComponent->RegisterComponent();
+			ApplyPromptText();
 		}
 	}
 }
@@ -147,5 +150,25 @@ void UInteractableComponent::SetPromptWidgetClass(TSubclassOf<UUserWidget> NewWi
 	if (PromptWidgetComponent)
 	{
 		PromptWidgetComponent->SetWidgetClass(PromptWidgetClass);
+		ApplyPromptText();
+	}
+}
+
+void UInteractableComponent::ApplyPromptText()
+{
+	const UUserWidget* Widget = PromptWidgetComponent ? PromptWidgetComponent->GetWidget() : nullptr;
+	if (!Widget || !Widget->WidgetTree)
+	{
+		return;
+	}
+
+	if (UTextBlock* TextBlock = Cast<UTextBlock>(Widget->WidgetTree->FindWidget(TEXT("PromptText"))))
+	{
+		TextBlock->SetText(PromptText);
+	}
+	else
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("%s: prompt widget %s has no TextBlock named 'PromptText'; prompt text not applied."),
+			*GetNameSafe(GetOwner()), *GetNameSafe(Widget->GetClass()));
 	}
 }

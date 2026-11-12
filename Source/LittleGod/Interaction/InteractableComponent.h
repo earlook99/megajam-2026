@@ -87,4 +87,8 @@ public:
 	/** Set the prompt widget class at runtime or from construction if needed. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")
 	void SetPromptWidgetClass(TSubclassOf<UUserWidget> NewWidgetClass);
+
+private:
+	/** Writes PromptText into the prompt widget's TextBlock named "PromptText", if the widget has one. */
+	void ApplyPromptText();
 };
