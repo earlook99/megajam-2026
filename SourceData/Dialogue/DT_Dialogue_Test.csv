@@ -1,0 +1,11 @@
+Name,Speaker,Text,Next,Condition,Effect
+Test_010,Big God,"Ah, you are awake.",Test_015,,
+Test_015,Big God,"You again, little one.",Test_020,MetBigGod,
+Test_020,Little God,Where am I?,Test_030,,MetBigGod
+Test_030,Big God,Will you help me?,"Test_030_Yes, Test_030_No, Test_030_Statue",,
+Test_030_Yes,Little God,Yes.,Test_040,,AgreedToHelp
+Test_030_No,Little God,No.,Test_050,!AgreedToHelp,
+Test_030_Statue,Little God,I saw the broken statue.,Test_060,SawStatue,
+Test_040,Big God,Thank you. Let us begin.,,,
+Test_050,Big God,Then rest a while longer.,,,
+Test_060,Big God,So you noticed that too...,,,
