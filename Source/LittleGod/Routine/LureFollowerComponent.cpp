@@ -2,7 +2,9 @@
 #include "RoutineComponent.h"
 #include "DialogueSubsystem.h"
 #include "StoryStateSubsystem.h"
+#include "Interaction/CarryableObject.h"
 #include "AIController.h"
+#include "EngineUtils.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -241,8 +243,8 @@ bool ULureFollowerComponent::CheckHome()
 
 bool ULureFollowerComponent::IsHeld(const AActor* Lure)
 {
-	// The carry system attaches a carried actor to its carrier. Change this if carrying is detected differently.
-	return Lure->GetAttachParentActor() != nullptr;
+	const ACarryableObject* Carryable = Cast<ACarryableObject>(Lure);
+	return Carryable && Carryable->IsCarried();
 }
 
 bool ULureFollowerComponent::IsVisited(const AActor* Lure) const
@@ -274,14 +276,13 @@ AActor* ULureFollowerComponent::FindNearestLure() const
 
 	const AActor* Owner = GetOwner();
 	const FVector Location = Owner->GetActorLocation();
-	TArray<AActor*> Lures;
-	UGameplayStatics::GetAllActorsWithTag(this, LureTag, Lures);
 
 	AActor* Best = nullptr;
 	double BestDistance = SenseRadius;
-	for (AActor* Lure : Lures)
+	for (TActorIterator<ACarryableObject> It(GetWorld()); It; ++It)
 	{
-		if (!Lure || Lure == Owner || IsHeld(Lure) || IsVisited(Lure))
+		ACarryableObject* Lure = *It;
+		if (Lure->GetItemTag() != LureTag || IsHeld(Lure) || IsVisited(Lure))
 		{
 			continue;
 		}

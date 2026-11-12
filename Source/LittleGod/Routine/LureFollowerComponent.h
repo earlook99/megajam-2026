@@ -24,7 +24,7 @@ public:
 
 	ULureFollowerComponent();
 
-	/** Actor tag that marks a lure. */
+	/** ItemTag of the ACarryableObject lures this NPC follows. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lure")
 	FName LureTag = "Bone";
 

@@ -5,8 +5,9 @@ R_KidB_Hide,KidB,,0,30,0
 R_KidB_Home,KidB,Sun_KidBFound,1,30,0
 R_KidC_Follow,KidC,!Sun_DogHome,0,60,0
 R_KidC_Home,KidC,Sun_DogHome,1,30,0
-R_Seeker_Search,Seeker,,0,24,0
-R_Seeker_Found,Seeker,Sun_BarrelLidOpen,1,40,0
+R_Seeker_Search,Seeker,,0,36,0
+R_Seeker_SearchLidOpen,Seeker,Sun_BarrelLidOpen,1,36,0
+R_Seeker_Home,Seeker,Sun_KidBFound,2,30,0
 R_Mom_Idle,Mom,,0,20,0
 R_Mom_Cook,Mom,"Sun_PotOnStove,Sun_WindowOpen",1,20,0
 R_Dog_Play,Dog,!Sun_DogHome,0,16,0
