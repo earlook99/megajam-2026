@@ -1,0 +1,52 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "ChapterClearWatcher.generated.h"
+
+class UStoryFlagComponent;
+class UUserWidget;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnChapterClearedSignature);
+
+/**
+ * Clears the chapter the moment its story-flag condition becomes true.
+ * Place one per chapter level and set the clear condition on the StoryFlag component's StateCondition.
+ */
+UCLASS(Blueprintable)
+class LITTLEGOD_API AChapterClearWatcher : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AChapterClearWatcher();
+
+	/** Fires once when the clear condition becomes true, before the chapter transition starts. */
+	UPROPERTY(BlueprintAssignable, Category = "Chapter")
+	FOnChapterClearedSignature OnChapterCleared;
+
+	UFUNCTION(BlueprintPure, Category = "Chapter")
+	bool IsChapterCleared() const { return bCleared; }
+
+protected:
+	virtual void PostInitializeComponents() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Holds the clear condition in StateCondition. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chapter")
+	TObjectPtr<UStoryFlagComponent> StoryFlag;
+
+	/** Shown when there is no next chapter to transition to. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
+	TSubclassOf<UUserWidget> ClearWidgetClass;
+
+private:
+	UFUNCTION()
+	void HandleStateChanged(bool bActive, bool bInstant);
+
+	void ShowClearWidget();
+
+	bool bCleared = false;
+};
