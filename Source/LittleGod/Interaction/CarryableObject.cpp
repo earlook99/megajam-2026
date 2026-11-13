@@ -20,6 +20,8 @@ ACarryableObject::ACarryableObject()
 	MeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 	MeshComponent->SetMobility(EComponentMobility::Movable);
 	MeshComponent->SetGenerateOverlapEvents(true);
+	// Placed carryables would otherwise cut a hole in the static navmesh, so AI could not path to them (e.g. lures).
+	MeshComponent->SetCanEverAffectNavigation(false);
 
 	InteractableComponent = CreateDefaultSubobject<UInteractableComponent>(TEXT("InteractableComponent"));
 	InteractableComponent->SetupAttachment(MeshComponent);
