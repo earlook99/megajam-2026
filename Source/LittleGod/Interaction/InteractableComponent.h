@@ -94,6 +94,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	FText GetPromptText() const { return PromptText; }
 
+	/** Changes the prompt text dynamically and updates the widget. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")
+	void SetPromptText(const FText& NewPromptText);
+
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	float GetInteractionRadius() const { return InteractionRadius; }
 

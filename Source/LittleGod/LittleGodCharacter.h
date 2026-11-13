@@ -97,6 +97,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoJumpEnd();
 
+	virtual void Jump() override;
+
 public:
 
 	/** Returns CameraBoom subobject **/

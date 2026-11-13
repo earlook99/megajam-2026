@@ -149,3 +149,13 @@ void ALittleGodCharacter::DoJumpEnd()
 	// signal the character to stop jumping
 	StopJumping();
 }
+
+void ALittleGodCharacter::Jump()
+{
+	if (InteractionComponent && InteractionComponent->IsRollingObject())
+	{
+		InteractionComponent->StopCurrentRolling();
+	}
+
+	Super::Jump();
+}

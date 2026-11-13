@@ -4,6 +4,7 @@
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/CarryableObject.h"
 #include "Interaction/CarrySlot.h"
+#include "Interaction/RollableObject.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -35,6 +36,11 @@ void UInteractionComponent::BeginPlay()
 
 void UInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsRollingObject())
+	{
+		StopCurrentRolling();
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(DetectionTimerHandle);
@@ -56,6 +62,21 @@ void UInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void UInteractionComponent::UpdateNearbyInteractables()
 {
+	if (IsRollingObject())
+	{
+		for (const TWeakObjectPtr<UInteractableComponent>& Target : ActivePromptTargets)
+		{
+			if (Target.IsValid())
+			{
+				Target->SetPromptFocused(false);
+				Target->SetPromptVisible(false);
+			}
+		}
+		ActivePromptTargets.Empty();
+		CurrentFocusedTarget.Reset();
+		return;
+	}
+
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
 	if (!Owner || !World)
@@ -240,6 +261,11 @@ void UInteractionComponent::GetViewPoint(FVector& OutLocation, FVector& OutDirec
 
 bool UInteractionComponent::TryInteract()
 {
+	if (IsRollingObject())
+	{
+		return StopCurrentRolling();
+	}
+
 	UpdateNearbyInteractables();
 
 	UInteractableComponent* Target = FindBestLookTarget();
@@ -362,4 +388,28 @@ bool UInteractionComponent::DropCarriedObject()
 
 	return true;
 }
+
+void UInteractionComponent::SetRollingObject(ARollableObject* InRollingObject)
+{
+	CurrentRollingObject = InRollingObject;
+	UpdateNearbyInteractables();
+}
+
+void UInteractionComponent::ClearRollingObject()
+{
+	CurrentRollingObject.Reset();
+	UpdateNearbyInteractables();
+}
+
+bool UInteractionComponent::StopCurrentRolling()
+{
+	if (ARollableObject* RollingObj = CurrentRollingObject.Get())
+	{
+		return RollingObj->StopRolling();
+	}
+
+	CurrentRollingObject.Reset();
+	return false;
+}
+
 

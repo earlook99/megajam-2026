@@ -210,6 +210,12 @@ void UInteractableComponent::SetInteractable(bool bNewInteractable)
 	bIsInteractable = bNewInteractable;
 }
 
+void UInteractableComponent::SetPromptText(const FText& NewPromptText)
+{
+	PromptText = NewPromptText;
+	ApplyPromptText();
+}
+
 void UInteractableComponent::SetPromptWidgetClass(TSubclassOf<UUserWidget> NewWidgetClass)
 {
 	PromptWidgetClass = NewWidgetClass;

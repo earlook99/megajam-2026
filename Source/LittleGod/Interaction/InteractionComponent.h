@@ -9,6 +9,7 @@
 class UInteractableComponent;
 class ACarryableObject;
 class ACarrySlot;
+class ARollableObject;
 
 /**
  * Player-side component that detects nearby interactable objects/NPCs,
@@ -75,6 +76,10 @@ protected:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ACarryableObject> CarriedObject;
 
+	/** Object currently being rolled by the owner, if any. */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<ARollableObject> CurrentRollingObject;
+
 	FTimerHandle DetectionTimerHandle;
 
 	virtual void BeginPlay() override;
@@ -117,5 +122,25 @@ public:
 	/** Drops the currently carried object onto the ground in front of the owner. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
 	bool DropCarriedObject();
+
+	/** Returns true if the owner is currently rolling an ARollableObject. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Rolling")
+	bool IsRollingObject() const { return CurrentRollingObject.IsValid(); }
+
+	/** Returns the object currently being rolled, or nullptr. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Rolling")
+	ARollableObject* GetCurrentRollingObject() const { return CurrentRollingObject.Get(); }
+
+	/** Registers an object as currently being rolled. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Rolling")
+	void SetRollingObject(ARollableObject* InRollingObject);
+
+	/** Clears the current rolling object reference. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Rolling")
+	void ClearRollingObject();
+
+	/** Stops rolling the current object and releases it. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Rolling")
+	bool StopCurrentRolling();
 };
 
