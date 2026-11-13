@@ -13,6 +13,7 @@ class APlayerController;
 class ACharacter;
 class UStoryStateSubsystem;
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDialogueStarted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDialogueLineStarted, const FDialogueLineView&, Line);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnDialogueEnded);
 
@@ -43,9 +44,20 @@ public:
 	UFUNCTION(BlueprintPure, Category="Dialogue")
 	FDialogueLineView GetCurrentLine() const { return CurrentView; }
 
+	/**
+	 * Fires once per dialogue before its widget and first line, and is always followed by OnDialogueEnded,
+	 * in that order for every listener. EndDialogue called from a listener is deferred until this broadcast finishes.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Dialogue")
+	FOnDialogueStarted OnDialogueStarted;
+
 	UPROPERTY(BlueprintAssignable, Category="Dialogue")
 	FOnDialogueLineStarted OnLineStarted;
 
+	/**
+	 * StartDialogue called from a listener is deferred until this broadcast finishes, so every listener sees this Ended before the next Started.
+	 * In that case StartDialogue returns true to mean the request was queued, not that the dialogue is active yet.
+	 */
 	UPROPERTY(BlueprintAssignable, Category="Dialogue")
 	FOnDialogueEnded OnDialogueEnded;
 
@@ -69,6 +81,15 @@ private:
 	bool bActive = false;
 	bool bEnding = false;
 	int32 SessionId = 0;
+
+	bool bBroadcastingStarted = false;
+	bool bEndRequestedDuringStarted = false;
+	bool bBroadcastingEnded = false;
+	bool bTearingDown = false;
+
+	UPROPERTY()
+	TObjectPtr<UDataTable> PendingStartTable;
+	FName PendingStartRow;
 
 	/** Bumped by every ShowRow/SelectChoice so a step can detect that an OnFlagChanged handler re-entered and moved the dialogue on. */
 	int32 StepId = 0;

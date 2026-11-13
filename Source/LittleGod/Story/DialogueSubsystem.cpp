@@ -27,13 +27,10 @@ bool UDialogueSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) 
 
 void UDialogueSubsystem::Deinitialize()
 {
-	if (bActive)
-	{
-		bEnding = true;
-		Cleanup();
-		bActive = false;
-		bEnding = false;
-	}
+	// A level change can tear the world down mid-dialogue; listeners still need OnDialogueEnded to pair with OnDialogueStarted.
+	bTearingDown = true;
+	EndDialogue();
+	PendingStartTable = nullptr;
 	Super::Deinitialize();
 }
 
@@ -72,6 +69,17 @@ bool UDialogueSubsystem::StartDialogue(UDataTable* Table, FName StartRow)
 		UE_LOG(LogLittleGod, Error, TEXT("StartDialogue: no local PlayerController."));
 		return false;
 	}
+	if (bBroadcastingEnded)
+	{
+		if (bTearingDown || PendingStartTable)
+		{
+			UE_LOG(LogLittleGod, Warning, TEXT("StartDialogue: rejected during OnDialogueEnded (world tearing down or a start is already queued)."));
+			return false;
+		}
+		PendingStartTable = Table;
+		PendingStartRow = StartRow;
+		return true;
+	}
 
 	const int32 Session = ++SessionId;
 	bActive = true;
@@ -95,6 +103,17 @@ bool UDialogueSubsystem::StartDialogue(UDataTable* Table, FName StartRow)
 			bDisabledJump = Movement->IsJumpAllowed();
 			Movement->SetJumpAllowed(false);
 		}
+	}
+
+	// Broadcast before the widget exists: its Construct may end the dialogue, and listeners need Started to precede that Ended.
+	bBroadcastingStarted = true;
+	OnDialogueStarted.Broadcast();
+	bBroadcastingStarted = false;
+	if (bEndRequestedDuringStarted)
+	{
+		bEndRequestedDuringStarted = false;
+		EndDialogue();
+		return false;
 	}
 
 	const UDialogueSettings* Settings = GetDefault<UDialogueSettings>();
@@ -139,7 +158,16 @@ bool UDialogueSubsystem::StartDialogue(UDataTable* Table, FName StartRow)
 		if (UUserWidget* NewWidget = CreateWidget<UUserWidget>(PC, WidgetClass))
 		{
 			NewWidget->AddToViewport();
-			Widget = NewWidget;
+			// Construct runs inside AddToViewport; if it ended this dialogue, Cleanup could not see this widget yet,
+			// and a dialogue queued from OnDialogueEnded may already own Widget.
+			if (bActive && SessionId == Session)
+			{
+				Widget = NewWidget;
+			}
+			else
+			{
+				NewWidget->RemoveFromParent();
+			}
 		}
 	}
 	else
@@ -434,11 +462,24 @@ void UDialogueSubsystem::EndDialogue()
 	{
 		return;
 	}
+	if (bBroadcastingStarted)
+	{
+		bEndRequestedDuringStarted = true;
+		return;
+	}
 
 	bEnding = true;
 	Cleanup();
 	bActive = false;
 	bEnding = false;
 
+	bBroadcastingEnded = true;
 	OnDialogueEnded.Broadcast();
+	bBroadcastingEnded = false;
+
+	if (UDataTable* QueuedTable = PendingStartTable)
+	{
+		PendingStartTable = nullptr;
+		StartDialogue(QueuedTable, PendingStartRow);
+	}
 }
