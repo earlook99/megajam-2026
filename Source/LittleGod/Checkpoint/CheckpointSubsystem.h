@@ -127,6 +127,14 @@ public:
 	 */
 	bool ConsumeRestoredOverlapGuard(FName CheckpointId, const FVector& PawnLocation, float Tolerance = 100.0f);
 
+	/** Sets the fade-out duration used for checkpoint restoration. */
+	UFUNCTION(BlueprintCallable, Category = "Checkpoint")
+	void SetRestoreFadeDuration(float NewDuration) { RestoreFadeDuration = FMath::Max(0.0f, NewDuration); }
+
+	/** Returns the fade-out duration used for checkpoint restoration. */
+	UFUNCTION(BlueprintPure, Category = "Checkpoint")
+	float GetRestoreFadeDuration() const { return RestoreFadeDuration; }
+
 	/** Broadcast when a checkpoint is saved. */
 	UPROPERTY(BlueprintAssignable, Category = "Checkpoint")
 	FOnCheckpointSavedSignature OnCheckpointSaved;
@@ -147,6 +155,9 @@ private:
 
 	bool bRestoredOverlapGuardActive = false;
 	FCheckpointData LastRestoredCheckpoint;
+
+	bool bRestoreInProgress = false;
+	float RestoreFadeDuration = 1.0f;
 
 	FDelegateHandle WorldInitializedActorsHandle;
 };

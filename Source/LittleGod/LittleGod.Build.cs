@@ -19,6 +19,7 @@ public class LittleGod : ModuleRules
 			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
+			"SlateCore",
 			"DeveloperSettings",
 			"NavigationSystem",
 			"LevelSequence",

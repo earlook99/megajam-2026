@@ -105,16 +105,6 @@ void USuspicionSubsystem::ApplySuspicionValue(float TargetSuspicion)
 	{
 		UE_LOG(LogLittleGod, Warning, TEXT("Suspicion reached maximum (%.1f / %.1f)."), CurrentSuspicion, MaxSuspicion);
 
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(
-				-1,
-				5.0f,
-				FColor::Red,
-				TEXT("Suspicion is full! (Max Suspicion Reached)")
-			);
-		}
-
 		if (!bWasMaxed)
 		{
 			OnSuspicionMaxed.Broadcast();

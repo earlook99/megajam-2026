@@ -12,6 +12,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "LittleGod.h"
 #include "UI/PauseMenuWidget.h"
+#include "UI/FadeSubsystem.h"
 #include "UI/UISettings.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
@@ -27,6 +28,11 @@ void ALittleGodPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
+		if (UFadeSubsystem* FadeSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFadeSubsystem>() : nullptr)
+		{
+			FadeSubsystem->NotifyLevelStarted(this);
+		}
+
 		if (IsTitleLevel())
 		{
 			const UUISettings* UISettings = GetDefault<UUISettings>();

@@ -2,6 +2,7 @@
 
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Story/StoryStateSubsystem.h"
+#include "UI/FadeSubsystem.h"
 #include "LittleGod.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -33,6 +34,7 @@ void UCheckpointSubsystem::Deinitialize()
 	LatestCheckpointIndex = INDEX_NONE;
 	PendingRestoreIndex = INDEX_NONE;
 	bPendingRestore = false;
+	bRestoreInProgress = false;
 	bRestoredOverlapGuardActive = false;
 
 	Super::Deinitialize();
@@ -123,6 +125,12 @@ bool UCheckpointSubsystem::RestoreCheckpointAtIndex(int32 Index)
 		return false;
 	}
 
+	if (bRestoreInProgress)
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("RestoreCheckpointAtIndex skipped: a restore is already in progress."));
+		return false;
+	}
+
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -137,6 +145,8 @@ bool UCheckpointSubsystem::RestoreCheckpointAtIndex(int32 Index)
 		return false;
 	}
 
+	bRestoreInProgress = true;
+
 	// Queue the restore for the new world. Do NOT call RestoreFlags here before OpenLevel,
 	// so listeners in the outgoing world do not receive flag change notifications.
 	PendingRestoreIndex = Index;
@@ -145,13 +155,35 @@ bool UCheckpointSubsystem::RestoreCheckpointAtIndex(int32 Index)
 	UE_LOG(
 		LogLittleGod,
 		Log,
-		TEXT("Requesting restore to checkpoint [%d] (Id: '%s', Level: '%s'). Opening level..."),
+		TEXT("Requesting restore to checkpoint [%d] (Id: '%s', Level: '%s'). Starting fade..."),
 		Index,
 		*TargetCheckpoint.CheckpointId.ToString(),
 		*TargetCheckpoint.LevelName.ToString()
 	);
 
-	UGameplayStatics::OpenLevel(World, TargetCheckpoint.LevelName);
+	const FName TargetLevelName = TargetCheckpoint.LevelName;
+	UGameInstance* GameInstance = GetGameInstance();
+	UFadeSubsystem* FadeSubsystem = GameInstance ? GameInstance->GetSubsystem<UFadeSubsystem>() : nullptr;
+	if (FadeSubsystem)
+	{
+		FadeSubsystem->StartFadeOutWithAction(
+			RestoreFadeDuration,
+			[this, TargetLevelName]()
+			{
+				bRestoreInProgress = false;
+				if (UWorld* CurrentWorld = GetWorld())
+				{
+					UGameplayStatics::OpenLevel(CurrentWorld, TargetLevelName);
+				}
+			}
+		);
+	}
+	else
+	{
+		bRestoreInProgress = false;
+		UGameplayStatics::OpenLevel(World, TargetLevelName);
+	}
+
 	return true;
 }
 
@@ -197,6 +229,7 @@ void UCheckpointSubsystem::ClearAllCheckpoints()
 	LatestCheckpointIndex = INDEX_NONE;
 	PendingRestoreIndex = INDEX_NONE;
 	bPendingRestore = false;
+	bRestoreInProgress = false;
 	bRestoredOverlapGuardActive = false;
 	LastRestoredCheckpoint = FCheckpointData();
 }

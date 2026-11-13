@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UI/FailureNoticeWidget.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+UFailureNoticeWidget::UFailureNoticeWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	NoticeText = NSLOCTEXT("FailureNotice", "DefaultNotice", "Someone noticed you...");
+}
+
+void UFailureNoticeWidget::SetNoticeText(const FText& InText)
+{
+	NoticeText = InText;
+	if (SlateTextBlock.IsValid())
+	{
+		SlateTextBlock->SetText(NoticeText);
+	}
+}
+
+TSharedRef<SWidget> UFailureNoticeWidget::RebuildWidget()
+{
+	TSharedRef<SWidget> RootSlate = SNew(SOverlay)
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			SAssignNew(SlateTextBlock, STextBlock)
+			.Text(NoticeText)
+			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 32))
+			.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.25f, 0.25f, 1.0f)))
+			.ShadowOffset(FVector2D(2.0f, 2.0f))
+			.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f))
+			.Justification(ETextJustify::Center)
+		];
+
+	return RootSlate;
+}
+

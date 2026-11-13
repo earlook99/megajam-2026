@@ -59,6 +59,18 @@ protected:
 	UFUNCTION()
 	void HandleSuspicionMaxed();
 
+	/** Called after the failure notice is displayed to trigger fade and checkpoint restoration. */
+	UFUNCTION()
+	void TriggerFailureRestore();
+
+	/** Widget class to spawn for the failure notice. If null, falls back to UFailureNoticeWidget. */
+	UPROPERTY(EditAnywhere, Category = "UI|Suspicion")
+	TSubclassOf<class UUserWidget> FailureNoticeWidgetClass;
+
+	/** Duration (in seconds) the failure notice is shown before the fade-out begins. */
+	UPROPERTY(EditAnywhere, Category = "UI|Suspicion")
+	float FailureNoticeDuration = 1.5f;
+
 private:
 	/** Transform used to spawn the player when bUseCustomSpawnTransform is true. */
 	UPROPERTY(Transient)
@@ -66,4 +78,12 @@ private:
 
 	/** Whether RestartPlayer should spawn the player at PlayerSpawnTransform instead of a PlayerStart. */
 	bool bUseCustomSpawnTransform = false;
+
+	/** Guards against multiple failure sequences firing simultaneously. */
+	bool bFailureSequenceActive = false;
+
+	FTimerHandle FailureNoticeTimerHandle;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UUserWidget> ActiveFailureNoticeWidget = nullptr;
 };

@@ -3,6 +3,7 @@
 #include "Chapter/ChapterSubsystem.h"
 #include "Chapter/ChapterSettings.h"
 #include "Checkpoint/CheckpointSubsystem.h"
+#include "UI/FadeSubsystem.h"
 #include "LittleGod.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -12,10 +13,18 @@ void UChapterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
+	bTransitionInProgress = false;
+
 	if (const UChapterSettings* Settings = GetDefault<UChapterSettings>())
 	{
 		ChapterLevelNames = Settings->ChapterLevelNames;
 	}
+}
+
+void UChapterSubsystem::Deinitialize()
+{
+	bTransitionInProgress = false;
+	Super::Deinitialize();
 }
 
 bool UChapterSubsystem::TransitionToNextChapter(bool bClearCheckpoints)
@@ -44,12 +53,20 @@ bool UChapterSubsystem::TransitionToLevel(FName LevelName, bool bClearCheckpoint
 		return false;
 	}
 
+	if (bTransitionInProgress)
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("TransitionToLevel skipped: a transition is already in progress."));
+		return false;
+	}
+
 	UWorld* World = GetWorld();
 	if (!World)
 	{
 		UE_LOG(LogLittleGod, Error, TEXT("TransitionToLevel failed: World is null."));
 		return false;
 	}
+
+	bTransitionInProgress = true;
 
 	if (bClearCheckpoints)
 	{
@@ -65,7 +82,29 @@ bool UChapterSubsystem::TransitionToLevel(FName LevelName, bool bClearCheckpoint
 	UE_LOG(LogLittleGod, Log, TEXT("Transitioning to level '%s' (ClearCheckpoints: %s)."), *LevelName.ToString(), bClearCheckpoints ? TEXT("true") : TEXT("false"));
 
 	OnChapterTransitionStarted.Broadcast(LevelName);
-	UGameplayStatics::OpenLevel(World, LevelName);
+
+	UGameInstance* GameInstance = GetGameInstance();
+	UFadeSubsystem* FadeSubsystem = GameInstance ? GameInstance->GetSubsystem<UFadeSubsystem>() : nullptr;
+	if (FadeSubsystem)
+	{
+		FadeSubsystem->StartFadeOutWithAction(
+			TransitionFadeDuration,
+			[this, LevelName]()
+			{
+				bTransitionInProgress = false;
+				if (UWorld* CurrentWorld = GetWorld())
+				{
+					UGameplayStatics::OpenLevel(CurrentWorld, LevelName);
+				}
+			}
+		);
+	}
+	else
+	{
+		bTransitionInProgress = false;
+		UGameplayStatics::OpenLevel(World, LevelName);
+	}
+
 	return true;
 }
 

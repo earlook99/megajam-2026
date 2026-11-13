@@ -60,7 +60,19 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Chapter")
 	FOnChapterTransitionStartedSignature OnChapterTransitionStarted;
 
+	virtual void Deinitialize() override;
+
+	/** Sets the fade-out duration used for level transitions. */
+	UFUNCTION(BlueprintCallable, Category = "Chapter")
+	void SetTransitionFadeDuration(float NewDuration) { TransitionFadeDuration = FMath::Max(0.0f, NewDuration); }
+
+	/** Returns the fade-out duration used for level transitions. */
+	UFUNCTION(BlueprintPure, Category = "Chapter")
+	float GetTransitionFadeDuration() const { return TransitionFadeDuration; }
+
 private:
 	TArray<FName> ChapterLevelNames;
+	bool bTransitionInProgress = false;
+	float TransitionFadeDuration = 1.0f;
 };
 
