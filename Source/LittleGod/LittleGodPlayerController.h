@@ -44,10 +44,40 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UUserWidget> SuspicionBarWidget;
 
+	/** Main menu widget class used on the title level */
+	UPROPERTY(EditAnywhere, Category="UI|Menu")
+	TSubclassOf<UUserWidget> MainMenuWidgetClass;
+
+	/** Pointer to the spawned main menu widget */
+	UPROPERTY()
+	TObjectPtr<UUserWidget> MainMenuWidget;
+
+	/** Pause menu widget class toggled during gameplay */
+	UPROPERTY(EditAnywhere, Category="UI|Menu")
+	TSubclassOf<UUserWidget> PauseMenuWidgetClass;
+
+	/** Pointer to the active pause menu widget */
+	UPROPERTY()
+	TObjectPtr<UUserWidget> PauseMenuWidget;
+
 	/** If true, the player will use UMG touch controls even if not playing on mobile platforms */
 	UPROPERTY(EditAnywhere, Config, Category = "Input|Touch Controls")
 	bool bForceTouchControls = false;
 
+public:
+	/** Toggles the in-game pause menu on or off */
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void TogglePauseMenu();
+
+	/** Opens the pause menu and pauses gameplay */
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void OpenPauseMenu();
+
+	/** Closes the pause menu and resumes gameplay */
+	UFUNCTION(BlueprintCallable, Category = "UI|Menu")
+	void ClosePauseMenu();
+
+protected:
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 
@@ -57,4 +87,16 @@ protected:
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;
 
+	/** Returns true if the current world matches the configured title level */
+	bool IsTitleLevel() const;
+
+private:
+	UFUNCTION()
+	void HandlePauseResumeRequested();
+
+	TSubclassOf<UUserWidget> ResolveMenuWidgetClass(
+		TSubclassOf<UUserWidget> OverrideClass,
+		const TSoftClassPtr<UUserWidget>& SettingsClass,
+		const TCHAR* DefaultPath
+	) const;
 };

@@ -25,11 +25,17 @@ public class LittleGod : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "UMGEditor" });
+		}
+
 		PublicIncludePaths.AddRange(new string[] {
 			"LittleGod",
 			"LittleGod/Checkpoint",
 			"LittleGod/Story",
 			"LittleGod/Routine",
+			"LittleGod/UI",
 			"LittleGod/Variant_Platforming",
 			"LittleGod/Variant_Platforming/Animation",
 			"LittleGod/Variant_Combat",
