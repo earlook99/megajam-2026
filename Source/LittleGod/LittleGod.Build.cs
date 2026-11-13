@@ -38,6 +38,8 @@ public class LittleGod : ModuleRules
 			"LittleGod/Checkpoint",
 			"LittleGod/Story",
 			"LittleGod/Routine",
+			"LittleGod/Suspicion",
+			"LittleGod/Wind",
 			"LittleGod/UI",
 			"LittleGod/Variant_Platforming",
 			"LittleGod/Variant_Platforming/Animation",
