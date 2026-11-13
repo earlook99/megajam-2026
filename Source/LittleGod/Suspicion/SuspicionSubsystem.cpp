@@ -5,6 +5,7 @@
 #include "LittleGod.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 
 bool USuspicionSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -18,9 +19,17 @@ void USuspicionSubsystem::AddSuspicion(float Amount)
 		return;
 	}
 
-	if (Amount > 0.0f && IsInSafeZone())
+	if (Amount > 0.0f)
 	{
-		return;
+		if (IsInSafeZone())
+		{
+			return;
+		}
+
+		if (const UWorld* World = GetWorld())
+		{
+			LastDecayWorldTime = World->GetTimeSeconds();
+		}
 	}
 
 	ApplySuspicionValue(CurrentSuspicion + Amount);
@@ -64,6 +73,82 @@ bool USuspicionSubsystem::IsInSafeZone() const
 		}
 	}
 	return false;
+}
+
+void USuspicionSubsystem::RegisterActiveDetector(const UObject* Detector)
+{
+	if (IsValid(Detector))
+	{
+		ActiveDetectors.Add(Detector);
+		if (const UWorld* World = GetWorld())
+		{
+			LastDecayWorldTime = World->GetTimeSeconds();
+		}
+	}
+}
+
+void USuspicionSubsystem::UnregisterActiveDetector(const UObject* Detector)
+{
+	ActiveDetectors.Remove(Detector);
+}
+
+bool USuspicionSubsystem::IsBeingDetected() const
+{
+	for (const TWeakObjectPtr<const UObject>& Detector : ActiveDetectors)
+	{
+		if (Detector.IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void USuspicionSubsystem::RequestSuspicionDecay(float DecayRatePerSecond, float IntervalHint)
+{
+	if (DecayRatePerSecond <= 0.0f || CurrentSuspicion <= 0.0f || IsSuspicionPaused() || IsBeingDetected())
+	{
+		return;
+	}
+
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const double CurrentTime = World->GetTimeSeconds();
+	float EffectiveDelta = IntervalHint;
+
+	if (LastDecayWorldTime >= 0.0)
+	{
+		const double Elapsed = CurrentTime - LastDecayWorldTime;
+		if (Elapsed <= KINDA_SMALL_NUMBER)
+		{
+			return;
+		}
+		EffectiveDelta = FMath::Min(static_cast<float>(Elapsed), FMath::Max(IntervalHint * 1.5f, 0.02f));
+	}
+
+	LastDecayWorldTime = CurrentTime;
+	AddSuspicion(-DecayRatePerSecond * EffectiveDelta);
+}
+
+void USuspicionSubsystem::NotifyMinorMagicInstantAction(AActor* Performer)
+{
+	APawn* PlayerPawn = Cast<APawn>(Performer);
+	if (!PlayerPawn || !PlayerPawn->IsPlayerControlled())
+	{
+		return;
+	}
+
+	float MaxInstantSuspicion = 0.0f;
+	OnQueryInstantMagicSuspicion.Broadcast(PlayerPawn, MaxInstantSuspicion);
+
+	if (MaxInstantSuspicion > 0.0f)
+	{
+		AddSuspicion(MaxInstantSuspicion);
+	}
 }
 
 void USuspicionSubsystem::SetSuspicion(float NewSuspicion)

@@ -6,8 +6,21 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "SuspicionSubsystem.generated.h"
 
+class APawn;
+
+/** Determines how a watcher evaluates whether an exposed/visible player raises suspicion. */
+UENUM(BlueprintType)
+enum class EWatcherDetectionMode : uint8
+{
+	/** Suspicion increases whenever the player is exposed or in sight (e.g., Sun in Chapter 1). */
+	Presence UMETA(DisplayName = "Presence"),
+	/** Suspicion increases only when the player is exposed or in sight AND using minor magic (e.g., Snow NPCs in Chapter 2, Wind in Chapter 3). */
+	MinorMagic UMETA(DisplayName = "Minor Magic")
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnSuspicionChangedSignature, float, NewSuspicion, float, MaxSuspicion, float, Percent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnSuspicionMaxedSignature);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnQueryInstantMagicSuspicionSignature, APawn* /*PlayerPawn*/, float& /*InOutMaxInstantSuspicion*/);
 
 /**
  * World subsystem that tracks the player's suspicion level (0 .. MaxSuspicion).
@@ -74,6 +87,28 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Suspicion")
 	bool IsInSafeZone() const;
 
+	/** Registers a watcher that is actively detecting the player and increasing suspicion. */
+	void RegisterActiveDetector(const UObject* Detector);
+
+	/** Unregisters a watcher when it stops detecting the player. */
+	void UnregisterActiveDetector(const UObject* Detector);
+
+	/** Returns true if at least one watcher is currently detecting the player and raising suspicion. */
+	UFUNCTION(BlueprintPure, Category = "Suspicion")
+	bool IsBeingDetected() const;
+
+	/**
+	 * Applies suspicion decay at DecayRatePerSecond when no watcher is actively detecting the player.
+	 * Deduplicates across multiple watchers so having N non-detecting NPCs does not multiply decay by N.
+	 */
+	void RequestSuspicionDecay(float DecayRatePerSecond, float IntervalHint);
+
+	/** Called when the player performs an instant minor magic action (pick up / put down) to apply a one-time suspicion penalty if watched. */
+	void NotifyMinorMagicInstantAction(AActor* Performer);
+
+	/** Native delegate queried when the player performs an instant minor magic action. */
+	FOnQueryInstantMagicSuspicionSignature OnQueryInstantMagicSuspicion;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -83,6 +118,8 @@ private:
 	float CurrentSuspicion = 0.0f;
 	float MaxSuspicion = 100.0f;
 	bool bManuallyPaused = false;
+	double LastDecayWorldTime = -1.0;
 	TSet<TWeakObjectPtr<const UObject>> SafeZoneSources;
+	TSet<TWeakObjectPtr<const UObject>> ActiveDetectors;
 };
 

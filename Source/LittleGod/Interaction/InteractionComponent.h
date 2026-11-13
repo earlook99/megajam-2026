@@ -11,6 +11,18 @@ class ACarryableObject;
 class ACarrySlot;
 class ARollableObject;
 
+/** Types of minor magic (cantrip) actions performed by the player. */
+UENUM(BlueprintType)
+enum class EMinorMagicAction : uint8
+{
+	PickUp UMETA(DisplayName = "Pick Up"),
+	PutDown UMETA(DisplayName = "Put Down"),
+	StartRoll UMETA(DisplayName = "Start Roll"),
+	StopRoll UMETA(DisplayName = "Stop Roll")
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnMinorMagicActionSignature, AActor*, MagicUser, EMinorMagicAction, Action);
+
 /**
  * Player-side component that detects nearby interactable objects/NPCs,
  * displays their floating key prompt, and triggers interaction when looking at one.
@@ -22,6 +34,10 @@ class LITTLEGOD_API UInteractionComponent : public UActorComponent
 
 public:
 	UInteractionComponent();
+
+	/** Broadcast when the owner performs a minor magic action (pick up, put down, start/stop rolling). */
+	UPROPERTY(BlueprintAssignable, Category = "Interaction|MinorMagic")
+	FOnMinorMagicActionSignature OnMinorMagicAction;
 
 protected:
 	/** Radius around the player within which nearby interactable prompts are shown. */
@@ -84,6 +100,10 @@ protected:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** Prevents the player and carried object from penetrating walls while carrying an object. */
+	void UpdateCarriedWallCollision(float DeltaTime);
 
 	/** Scans nearby actors and updates prompt visibility. */
 	void UpdateNearbyInteractables();
@@ -94,6 +114,9 @@ protected:
 	/** Gets the player's camera/eye viewpoint for look-direction checks. */
 	void GetViewPoint(FVector& OutLocation, FVector& OutDirection) const;
 
+	/** Broadcasts a minor magic action and notifies USuspicionSubsystem when an instant action (pick up / put down) occurs. */
+	void BroadcastMinorMagicAction(EMinorMagicAction Action, bool bTriggerInstantSuspicion);
+
 public:
 	/** Attempts to interact with the object/NPC the player is currently looking at, or drops the carried object if no valid target is in focus. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction")
@@ -102,6 +125,14 @@ public:
 	/** Returns the interactable component currently in focus (if any). */
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	UInteractableComponent* GetCurrentFocusedTarget() const { return CurrentFocusedTarget.Get(); }
+
+	/** Returns true if the owner is currently using minor magic (carrying an object or rolling an object). */
+	UFUNCTION(BlueprintPure, Category = "Interaction|MinorMagic")
+	bool IsUsingMinorMagic() const { return IsCarrying() || IsRollingObject(); }
+
+	/** Convenience helper that returns true if the given actor has a UInteractionComponent currently using minor magic. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|MinorMagic")
+	static bool IsActorUsingMinorMagic(const AActor* Actor);
 
 	/** Returns true if the owner is currently carrying an ACarryableObject. */
 	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")

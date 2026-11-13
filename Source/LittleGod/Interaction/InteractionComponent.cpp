@@ -5,22 +5,35 @@
 #include "Interaction/CarryableObject.h"
 #include "Interaction/CarrySlot.h"
 #include "Interaction/RollableObject.h"
+#include "Suspicion/SuspicionSubsystem.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
 
 UInteractionComponent::UInteractionComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 }
 
 void UInteractionComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (ACharacter* OwnerChar = Cast<ACharacter>(GetOwner()))
+	{
+		if (UCharacterMovementComponent* MoveComp = OwnerChar->GetCharacterMovement())
+		{
+			AddTickPrerequisiteComponent(MoveComp);
+		}
+	}
 
 	if (UWorld* World = GetWorld())
 	{
@@ -58,6 +71,183 @@ void UInteractionComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	CurrentFocusedTarget.Reset();
 
 	Super::EndPlay(EndPlayReason);
+}
+
+void UInteractionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (IsCarrying())
+	{
+		UpdateCarriedWallCollision(DeltaTime);
+	}
+}
+
+void UInteractionComponent::UpdateCarriedWallCollision(float DeltaTime)
+{
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	ACarryableObject* Carried = CarriedObject.Get();
+	if (!Owner || !World || !Carried || Carried->IsCollisionDisabledWhileCarried())
+	{
+		return;
+	}
+
+	ACharacter* Character = Cast<ACharacter>(Owner);
+	UCharacterMovementComponent* MoveComp = Character ? Character->GetCharacterMovement() : nullptr;
+	if (!Character || !MoveComp)
+	{
+		return;
+	}
+
+	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+	const float CapsuleRadius = Capsule ? Capsule->GetScaledCapsuleRadius() : 42.0f;
+	const float WalkableFloorZ = MoveComp->GetWalkableFloorZ();
+
+	// Compute the true world-space geometric center and 2D radius of the carried mesh
+	FVector CarriedCenter = Carried->GetActorLocation();
+	float ObjectRadius = 30.0f;
+
+	if (UStaticMeshComponent* MeshComp = Carried->GetMeshComponent())
+	{
+		MeshComp->UpdateBounds();
+		const FBoxSphereBounds& Bounds = MeshComp->Bounds;
+		if (Bounds.BoxExtent.SizeSquared() > KINDA_SMALL_NUMBER)
+		{
+			CarriedCenter = Bounds.Origin;
+			ObjectRadius = FVector2D(Bounds.BoxExtent.X, Bounds.BoxExtent.Y).Size() + 4.0f;
+		}
+	}
+	else
+	{
+		const FBox WorldBox = Carried->GetComponentsBoundingBox(true);
+		if (WorldBox.IsValid)
+		{
+			CarriedCenter = WorldBox.GetCenter();
+			const FVector Extent = WorldBox.GetExtent();
+			ObjectRadius = FVector2D(Extent.X, Extent.Y).Size() + 4.0f;
+		}
+	}
+	ObjectRadius = FMath::Clamp(ObjectRadius, 20.0f, 90.0f);
+
+	const FVector InitialOwnerLoc = Character->GetActorLocation();
+	const FVector ToCarried2D(CarriedCenter.X - InitialOwnerLoc.X, CarriedCenter.Y - InitialOwnerLoc.Y, 0.0f);
+	float HoldDist2D = ToCarried2D.Size2D();
+	FVector HoldDir2D = HoldDist2D > KINDA_SMALL_NUMBER
+		? (ToCarried2D / HoldDist2D)
+		: Character->GetActorForwardVector().GetSafeNormal2D();
+
+	if (HoldDir2D.IsNearlyZero())
+	{
+		return;
+	}
+
+	HoldDist2D = FMath::Max(HoldDist2D, 30.0f);
+	const float ProbeZOffset = FMath::Max(0.0f, CarriedCenter.Z - InitialOwnerLoc.Z);
+
+	// Use a probe sphere strictly smaller than the character capsule so sweeps starting at OwnerLocation never start inside a wall
+	const float ProbeRadius = FMath::Min(ObjectRadius, FMath::Max(10.0f, CapsuleRadius - 4.0f));
+	const float ExtraRadius = FMath::Max(0.0f, ObjectRadius - ProbeRadius);
+	const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(ProbeRadius);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CarryWallSweep), false, Owner);
+	QueryParams.AddIgnoredActor(Carried);
+
+	TArray<AActor*> Attached;
+	Owner->GetAttachedActors(Attached, true, true);
+	QueryParams.AddIgnoredActors(Attached);
+
+	// Resolve wall contact across 2 iterations (handles corners as well as flat walls during both walking and turning in place)
+	for (int32 Iteration = 0; Iteration < 2; ++Iteration)
+	{
+		const FVector CurrentOwnerLoc = Character->GetActorLocation();
+		const FVector PreviewObjXY = CurrentOwnerLoc + HoldDir2D * HoldDist2D;
+
+		// Check if there is an upward walkable slope ahead so the wall sweep stays above the ramp floor
+		float SweepZ = CurrentOwnerLoc.Z + ProbeZOffset;
+		FHitResult SlopeFloorHit;
+		if (World->LineTraceSingleByChannel(
+			SlopeFloorHit,
+			FVector(PreviewObjXY.X, PreviewObjXY.Y, CurrentOwnerLoc.Z + 120.0f),
+			FVector(PreviewObjXY.X, PreviewObjXY.Y, CurrentOwnerLoc.Z - 150.0f),
+			ECC_WorldStatic,
+			QueryParams))
+		{
+			if (SlopeFloorHit.ImpactNormal.Z >= WalkableFloorZ)
+			{
+				SweepZ = FMath::Max(SweepZ, SlopeFloorHit.ImpactPoint.Z + ProbeRadius + 10.0f);
+			}
+		}
+
+		const FVector SweepStart(CurrentOwnerLoc.X, CurrentOwnerLoc.Y, SweepZ);
+		const FVector DesiredObjCenter = SweepStart + HoldDir2D * HoldDist2D;
+		const FVector RightDir(-HoldDir2D.Y, HoldDir2D.X, 0.0f);
+
+		TArray<FVector, TInlineAllocator<3>> SweepTargets;
+		SweepTargets.Add(DesiredObjCenter + HoldDir2D * ExtraRadius);
+		if (ExtraRadius > 1.0f)
+		{
+			SweepTargets.Add(DesiredObjCenter + RightDir * ExtraRadius);
+			SweepTargets.Add(DesiredObjCenter - RightDir * ExtraRadius);
+		}
+
+		bool bAnyResolved = false;
+		for (const FVector& SweepEnd : SweepTargets)
+		{
+			FHitResult WallHit;
+			const bool bHit = World->SweepSingleByChannel(
+				WallHit,
+				SweepStart,
+				SweepEnd,
+				FQuat::Identity,
+				ECC_Pawn,
+				ProbeShape,
+				QueryParams
+			);
+
+			// Ignore walkable floors/slopes; only block against actual walls
+			if (!bHit || !WallHit.bBlockingHit || WallHit.ImpactNormal.Z >= WalkableFloorZ)
+			{
+				continue;
+			}
+
+			FVector WallNormal2D = WallHit.ImpactNormal.GetSafeNormal2D();
+			if (WallNormal2D.IsNearlyZero())
+			{
+				WallNormal2D = (SweepStart - WallHit.ImpactPoint).GetSafeNormal2D();
+			}
+			if (WallNormal2D.IsNearlyZero())
+			{
+				WallNormal2D = -HoldDir2D;
+			}
+
+			const FVector LatestOwnerLoc = Character->GetActorLocation();
+			const FVector LatestObjCenter = FVector(LatestOwnerLoc.X, LatestOwnerLoc.Y, SweepZ) + HoldDir2D * HoldDist2D;
+			const float SignedDistToWall = FVector::DotProduct(LatestObjCenter - WallHit.ImpactPoint, WallNormal2D);
+
+			if (SignedDistToWall < ObjectRadius)
+			{
+				const float PenetrationDepth = (ObjectRadius - SignedDistToWall) + 0.5f;
+				const FVector PushOutDelta = WallNormal2D * PenetrationDepth;
+
+				FHitResult MoveHit;
+				MoveComp->SafeMoveUpdatedComponent(PushOutDelta, Character->GetActorQuat(), true, MoveHit);
+
+				const float VelIntoWall = FVector::DotProduct(MoveComp->Velocity, -WallNormal2D);
+				if (VelIntoWall > 0.0f)
+				{
+					MoveComp->Velocity -= (-WallNormal2D) * VelIntoWall;
+				}
+
+				bAnyResolved = true;
+			}
+		}
+
+		if (!bAnyResolved)
+		{
+			break;
+		}
+	}
 }
 
 void UInteractionComponent::UpdateNearbyInteractables()
@@ -286,6 +476,39 @@ bool UInteractionComponent::TryInteract()
 	return false;
 }
 
+bool UInteractionComponent::IsActorUsingMinorMagic(const AActor* Actor)
+{
+	if (!Actor)
+	{
+		return false;
+	}
+
+	const UInteractionComponent* InteractionComp = Actor->FindComponentByClass<UInteractionComponent>();
+	return InteractionComp && InteractionComp->IsUsingMinorMagic();
+}
+
+void UInteractionComponent::BroadcastMinorMagicAction(EMinorMagicAction Action, bool bTriggerInstantSuspicion)
+{
+	AActor* Owner = GetOwner();
+	if (!Owner)
+	{
+		return;
+	}
+
+	if (bTriggerInstantSuspicion)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (USuspicionSubsystem* SuspicionSubsystem = World->GetSubsystem<USuspicionSubsystem>())
+			{
+				SuspicionSubsystem->NotifyMinorMagicInstantAction(Owner);
+			}
+		}
+	}
+
+	OnMinorMagicAction.Broadcast(Owner, Action);
+}
+
 bool UInteractionComponent::PickUpObject(ACarryableObject* ObjectToCarry)
 {
 	if (IsCarrying() || !ObjectToCarry)
@@ -301,6 +524,7 @@ bool UInteractionComponent::PickUpObject(ACarryableObject* ObjectToCarry)
 
 	CarriedObject = ObjectToCarry;
 	UpdateNearbyInteractables();
+	BroadcastMinorMagicAction(EMinorMagicAction::PickUp, true);
 	return true;
 }
 
@@ -319,6 +543,7 @@ bool UInteractionComponent::PlaceCarriedObjectInSlot(ACarrySlot* TargetSlot)
 
 	CarriedObject.Reset();
 	UpdateNearbyInteractables();
+	BroadcastMinorMagicAction(EMinorMagicAction::PutDown, true);
 	return true;
 }
 
@@ -385,20 +610,33 @@ bool UInteractionComponent::DropCarriedObject()
 	CarriedObject.Reset();
 	ObjectToDrop->DropAtLocation(FinalDropLocation, DropRotation);
 	UpdateNearbyInteractables();
+	BroadcastMinorMagicAction(EMinorMagicAction::PutDown, true);
 
 	return true;
 }
 
 void UInteractionComponent::SetRollingObject(ARollableObject* InRollingObject)
 {
+	const bool bWasRolling = CurrentRollingObject.IsValid();
 	CurrentRollingObject = InRollingObject;
 	UpdateNearbyInteractables();
+
+	if (!bWasRolling && CurrentRollingObject.IsValid())
+	{
+		BroadcastMinorMagicAction(EMinorMagicAction::StartRoll, false);
+	}
 }
 
 void UInteractionComponent::ClearRollingObject()
 {
+	const bool bWasRolling = CurrentRollingObject.IsValid();
 	CurrentRollingObject.Reset();
 	UpdateNearbyInteractables();
+
+	if (bWasRolling)
+	{
+		BroadcastMinorMagicAction(EMinorMagicAction::StopRoll, false);
+	}
 }
 
 bool UInteractionComponent::StopCurrentRolling()

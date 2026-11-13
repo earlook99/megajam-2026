@@ -2,6 +2,8 @@
 
 #include "Suspicion/SkyWatcher.h"
 #include "Suspicion/SuspicionSubsystem.h"
+#include "Interaction/InteractionComponent.h"
+#include "Interaction/RollableObject.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
@@ -23,6 +25,14 @@ void ASkyWatcher::BeginPlay()
 
 	if (UWorld* World = GetWorld())
 	{
+		if (USuspicionSubsystem* SuspicionSubsystem = World->GetSubsystem<USuspicionSubsystem>())
+		{
+			InstantMagicQueryHandle = SuspicionSubsystem->OnQueryInstantMagicSuspicion.AddUObject(
+				this,
+				&ASkyWatcher::HandleInstantMagicSuspicionQuery
+			);
+		}
+
 		World->GetTimerManager().SetTimer(
 			WatchTimerHandle,
 			this,
@@ -35,10 +45,18 @@ void ASkyWatcher::BeginPlay()
 
 void ASkyWatcher::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	SetDetectingPlayer(false);
+
 	if (UWorld* World = GetWorld())
 	{
+		if (USuspicionSubsystem* SuspicionSubsystem = World->GetSubsystem<USuspicionSubsystem>())
+		{
+			SuspicionSubsystem->OnQueryInstantMagicSuspicion.Remove(InstantMagicQueryHandle);
+		}
+
 		World->GetTimerManager().ClearTimer(WatchTimerHandle);
 	}
+	InstantMagicQueryHandle.Reset();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -68,21 +86,51 @@ void ASkyWatcher::SetWatcherActive(bool bNewActive)
 	}
 
 	bWatcherActive = bNewActive;
-	if (!bWatcherActive && bIsPlayerExposed)
+	if (!bWatcherActive)
 	{
-		bIsPlayerExposed = false;
-		ReceiveOnExposureChanged(false);
-		OnExposureChanged.Broadcast(false);
+		SetDetectingPlayer(false);
+
+		if (bIsPlayerExposed)
+		{
+			bIsPlayerExposed = false;
+			ReceiveOnExposureChanged(false);
+			OnExposureChanged.Broadcast(false);
+		}
+	}
+}
+
+void ASkyWatcher::SetDetectionMode(EWatcherDetectionMode NewMode)
+{
+	DetectionMode = NewMode;
+}
+
+void ASkyWatcher::SetDetectingPlayer(bool bNewDetecting)
+{
+	if (bIsDetectingPlayer == bNewDetecting)
+	{
+		return;
+	}
+
+	bIsDetectingPlayer = bNewDetecting;
+
+	if (UWorld* World = GetWorld())
+	{
+		if (USuspicionSubsystem* SuspicionSubsystem = World->GetSubsystem<USuspicionSubsystem>())
+		{
+			if (bIsDetectingPlayer)
+			{
+				SuspicionSubsystem->RegisterActiveDetector(this);
+			}
+			else
+			{
+				SuspicionSubsystem->UnregisterActiveDetector(this);
+			}
+		}
 	}
 }
 
 void ASkyWatcher::EvaluatePlayerExposure()
 {
-	if (!bWatcherActive)
-	{
-		return;
-	}
-
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -95,10 +143,25 @@ void ASkyWatcher::EvaluatePlayerExposure()
 		return;
 	}
 
+	if (!bWatcherActive)
+	{
+		SetDetectingPlayer(false);
+		if (bIsPlayerExposed)
+		{
+			bIsPlayerExposed = false;
+			ReceiveOnExposureChanged(false);
+			OnExposureChanged.Broadcast(false);
+		}
+
+		SuspicionSubsystem->RequestSuspicionDecay(SuspicionDecreaseRate, CheckInterval);
+		return;
+	}
+
 	APlayerController* PC = World->GetFirstPlayerController();
 	APawn* PlayerPawn = PC ? PC->GetPawn() : nullptr;
 	if (!PlayerPawn)
 	{
+		SetDetectingPlayer(false);
 		return;
 	}
 
@@ -110,13 +173,52 @@ void ASkyWatcher::EvaluatePlayerExposure()
 		OnExposureChanged.Broadcast(bIsPlayerExposed);
 	}
 
-	const float Delta = bIsPlayerExposed
-		? (SuspicionIncreaseRate * CheckInterval)
-		: (-SuspicionDecreaseRate * CheckInterval);
-
-	if (!FMath::IsNearlyZero(Delta))
+	bool bShouldDetect = false;
+	if (bIsPlayerExposed)
 	{
-		SuspicionSubsystem->AddSuspicion(Delta);
+		if (DetectionMode == EWatcherDetectionMode::Presence)
+		{
+			bShouldDetect = true;
+		}
+		else
+		{
+			bShouldDetect = UInteractionComponent::IsActorUsingMinorMagic(PlayerPawn);
+		}
+	}
+
+	SetDetectingPlayer(bShouldDetect);
+
+	if (bIsDetectingPlayer)
+	{
+		const float IncreaseAmount = SuspicionIncreaseRate * CheckInterval;
+		if (IncreaseAmount > 0.0f)
+		{
+			SuspicionSubsystem->AddSuspicion(IncreaseAmount);
+		}
+	}
+	else
+	{
+		SuspicionSubsystem->RequestSuspicionDecay(SuspicionDecreaseRate, CheckInterval);
+	}
+}
+
+void ASkyWatcher::HandleInstantMagicSuspicionQuery(APawn* PlayerPawn, float& InOutMaxInstantSuspicion)
+{
+	if (!bWatcherActive || DetectionMode != EWatcherDetectionMode::MinorMagic || InstantMagicActionSuspicion <= 0.0f)
+	{
+		return;
+	}
+
+	if (TraceExposureForPawn(PlayerPawn))
+	{
+		if (!bIsPlayerExposed)
+		{
+			bIsPlayerExposed = true;
+			ReceiveOnExposureChanged(true);
+			OnExposureChanged.Broadcast(true);
+		}
+
+		InOutMaxInstantSuspicion = FMath::Max(InOutMaxInstantSuspicion, InstantMagicActionSuspicion);
 	}
 }
 
@@ -151,6 +253,14 @@ bool ASkyWatcher::TraceExposureForPawn(APawn* PlayerPawn) const
 	TArray<AActor*> AttachedActors;
 	PlayerPawn->GetAttachedActors(AttachedActors, true, true);
 	QueryParams.AddIgnoredActors(AttachedActors);
+
+	if (const UInteractionComponent* InteractionComp = PlayerPawn->FindComponentByClass<UInteractionComponent>())
+	{
+		if (ARollableObject* RollingObj = InteractionComp->GetCurrentRollingObject())
+		{
+			QueryParams.AddIgnoredActor(RollingObj);
+		}
+	}
 
 	FHitResult Hit;
 	const bool bBlocked = World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, TraceChannel, QueryParams);
