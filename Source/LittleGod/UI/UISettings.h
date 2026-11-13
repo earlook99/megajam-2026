@@ -44,6 +44,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
 	TSoftObjectPtr<USoundClass> SFXSoundClass;
 
+	/** SoundMix pushed during active dialogues to duck BGM/SFX and apply low-pass filtering. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundMix> DialogueSoundMix;
+
+	/** Default interaction SFX played when an interactable does not specify a custom sound. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> DefaultInteractSound;
+
 	/** Fallback level name when starting the game if UChapterSettings::ChapterLevelNames is empty. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Navigation")
 	FName FallbackFirstChapterLevelName = TEXT("L_SunTest");

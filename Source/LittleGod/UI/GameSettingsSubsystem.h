@@ -49,6 +49,22 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
 	void LoadSettings();
 
+	/** Plays or cross-fades into the given background music asset. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayBGM(USoundBase* InSound, float FadeInDuration = 1.0f);
+
+	/** Stops current background music with optional fade-out. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void StopBGM(float FadeOutDuration = 1.0f);
+
+	/** Returns the currently playing or requested BGM asset. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	USoundBase* GetCurrentBGM() const { return CurrentBGMSound; }
+
+	/** Returns true if background music is currently playing. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	bool IsBGMPlaying() const;
+
 	/** Broadcast whenever BGM or SFX volume changes. */
 	UPROPERTY(BlueprintAssignable, Category = "Settings|Audio")
 	FOnAudioVolumeChangedSignature OnAudioVolumeChanged;
@@ -57,8 +73,28 @@ private:
 	void ApplyClassVolume(class USoundMix* SoundMix, class USoundClass* SoundClass, float Volume);
 	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
 
+	UFUNCTION()
+	void HandleDialogueStarted();
+
+	UFUNCTION()
+	void HandleDialogueEnded();
+
+	void BindDialogueSubsystem(UWorld* World);
+	void UnbindDialogueSubsystem();
+	class USoundMix* ResolveDialogueSoundMix() const;
+
 	float BGMVolume = 1.0f;
 	float SFXVolume = 1.0f;
+
+	bool bDialogueDuckingActive = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> ActiveBGMComponent = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> CurrentBGMSound = nullptr;
+
+	TWeakObjectPtr<class UDialogueSubsystem> BoundDialogueSubsystem;
 
 	FDelegateHandle PostWorldInitHandle;
 };

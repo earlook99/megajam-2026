@@ -2,11 +2,13 @@
 
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/Interactable.h"
+#include "UI/UISettings.h"
 #include "Components/WidgetComponent.h"
 #include "Components/TextBlock.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Engine.h"
+#include "Kismet/GameplayStatics.h"
 #include "LittleGod.h"
 
 UInteractableComponent::UInteractableComponent()
@@ -45,6 +47,51 @@ void UInteractableComponent::BeginPlay()
 			PromptWidgetComponent->RegisterComponent();
 			ApplyPromptText();
 		}
+	}
+
+	if (PeriodicSoundInterval > 0.0f)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(
+				PeriodicSoundTimerHandle,
+				this,
+				&UInteractableComponent::PlayPeriodicSound,
+				PeriodicSoundInterval,
+				true,
+				PeriodicSoundInterval
+			);
+		}
+	}
+}
+
+void UInteractableComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (PeriodicSoundTimerHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(PeriodicSoundTimerHandle);
+		}
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void UInteractableComponent::PlayPeriodicSound()
+{
+	USoundBase* SoundToPlay = InteractSound;
+	if (!SoundToPlay)
+	{
+		if (const UUISettings* Settings = GetDefault<UUISettings>())
+		{
+			SoundToPlay = Settings->DefaultInteractSound.LoadSynchronous();
+		}
+	}
+
+	if (SoundToPlay)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetComponentLocation());
 	}
 }
 
@@ -115,6 +162,20 @@ void UInteractableComponent::TriggerInteract(AActor* Interactor)
 
 	// Empty callback by default; bind in Blueprint or override in subclass later.
 	OnInteracted.Broadcast(Interactor);
+
+	USoundBase* SoundToPlay = InteractSound;
+	if (!SoundToPlay)
+	{
+		if (const UUISettings* Settings = GetDefault<UUISettings>())
+		{
+			SoundToPlay = Settings->DefaultInteractSound.LoadSynchronous();
+		}
+	}
+
+	if (SoundToPlay)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetComponentLocation());
+	}
 
 	if (AActor* Owner = GetOwner())
 	{

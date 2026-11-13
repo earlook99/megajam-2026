@@ -36,6 +36,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|UI")
 	FVector2D PromptDrawSize = FVector2D(160.0f, 50.0f);
 
+	/** Optional SFX played when the interaction is triggered. Falls back to UUISettings::DefaultInteractSound if null. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Audio")
+	TObjectPtr<USoundBase> InteractSound;
+
+	/** Optional periodic SFX interval for testing audio ducking / beacons. If > 0, plays InteractSound repeatedly. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Audio", meta = (ClampMin = "0.0"))
+	float PeriodicSoundInterval = 0.0f;
+
+	FTimerHandle PeriodicSoundTimerHandle;
+
+	void PlayPeriodicSound();
+
 	/** Prompt text describing the interaction (e.g. "Interact", "Talk"). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	FText PromptText;
@@ -56,6 +68,7 @@ protected:
 	bool bIsFocused = false;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:
 	/** Shows or hides the floating interaction prompt widget. */
