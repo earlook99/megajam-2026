@@ -3,6 +3,7 @@
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Story/StoryStateSubsystem.h"
 #include "LittleGod.h"
+#include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -44,6 +45,15 @@ int32 UCheckpointSubsystem::SaveCheckpoint(const FTransform& PlayerTransform, FN
 	if (!World || !GameInstance)
 	{
 		UE_LOG(LogLittleGod, Error, TEXT("SaveCheckpoint failed: invalid World or GameInstance."));
+		return INDEX_NONE;
+	}
+
+	// OpenLevel only queues the travel for the next tick. A save in that window would capture a world the player is
+	// leaving, e.g. after a chapter transition has already cleared checkpoints, and leak into the next level.
+	const FWorldContext* WorldContext = GEngine ? GEngine->GetWorldContextFromWorld(World) : nullptr;
+	if (WorldContext && !WorldContext->TravelURL.IsEmpty())
+	{
+		UE_LOG(LogLittleGod, Log, TEXT("SaveCheckpoint skipped (Id: '%s'): a level travel is pending."), *CheckpointId.ToString());
 		return INDEX_NONE;
 	}
 
