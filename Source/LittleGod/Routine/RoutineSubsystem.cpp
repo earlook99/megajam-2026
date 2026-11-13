@@ -1,7 +1,7 @@
 #include "RoutineSubsystem.h"
 #include "RoutineComponent.h"
 #include "RoutineTypes.h"
-#include "DialogueSubsystem.h"
+#include "StorySequenceSubsystem.h"
 #include "StoryStateSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -91,8 +91,7 @@ void URoutineSubsystem::Tick(float DeltaTime)
 
 	Components.RemoveAll([](const TWeakObjectPtr<URoutineComponent>& Weak) { return !Weak.IsValid(); });
 
-	const UDialogueSubsystem* Dialogue = GetWorld() ? GetWorld()->GetSubsystem<UDialogueSubsystem>() : nullptr;
-	const bool bShouldFreeze = Dialogue && Dialogue->IsDialogueActive();
+	const bool bShouldFreeze = UStorySequenceSubsystem::IsStoryTimeFrozen(GetWorld());
 	if (bShouldFreeze != bFrozen)
 	{
 		bFrozen = bShouldFreeze;

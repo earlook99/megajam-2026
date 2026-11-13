@@ -1,6 +1,6 @@
 #include "LureFollowerComponent.h"
 #include "RoutineComponent.h"
-#include "DialogueSubsystem.h"
+#include "StorySequenceSubsystem.h"
 #include "StoryStateSubsystem.h"
 #include "Interaction/CarryableObject.h"
 #include "AIController.h"
@@ -113,8 +113,7 @@ void ULureFollowerComponent::HandleFlagChanged(FName Flag, bool bNewValue)
 void ULureFollowerComponent::Scan()
 {
 	const UWorld* World = GetWorld();
-	const UDialogueSubsystem* Dialogue = World ? World->GetSubsystem<UDialogueSubsystem>() : nullptr;
-	if (Dialogue && Dialogue->IsDialogueActive())
+	if (UStorySequenceSubsystem::IsStoryTimeFrozen(World))
 	{
 		return;
 	}

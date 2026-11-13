@@ -7,7 +7,7 @@
 class URoutineComponent;
 class UStoryStateSubsystem;
 
-/** Owns the shared routine clock and drives every URoutineComponent. Freezes while a dialogue is active. */
+/** Owns the shared routine clock and drives every URoutineComponent. Freezes while a dialogue or story sequence is active. */
 UCLASS()
 class URoutineSubsystem : public UTickableWorldSubsystem
 {

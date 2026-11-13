@@ -1,0 +1,87 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "StorySequenceActor.generated.h"
+
+class UStoryFlagComponent;
+class ULevelSequence;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnStorySequenceActorEvent);
+
+UENUM(BlueprintType)
+enum class EStorySequenceEndMode : uint8
+{
+	/** Restore everything the sequence changed and give control back. */
+	ReturnToGameplay,
+	/** Keep the last frame and the freeze until another story sequence starts or the level ends. Use before a chapter transition or a chained sequence. */
+	HoldLastFrame
+};
+
+/**
+ * Plays a level sequence while gameplay is frozen, once its story-flag condition holds.
+ * Level authors:
+ * - The play condition is the StoryFlag component's StateCondition. Empty = plays at level start (e.g. an intro).
+ * - A ProgressCheckpoint that follows a sequence must use that sequence's PlayedFlag as its condition,
+ *   otherwise a checkpoint saved before the sequence ends makes it replay after a reload.
+ * - Never animate AI or routine-driven NPCs directly. Use stand-ins in the sequence and list the real NPCs in ActorsToHide.
+ * - Place this actor near the sequence's camera path. The camera drives World Partition streaming, and if it unloads
+ *   this actor mid-playback the sequence is cut off without setting PlayedFlag.
+ */
+UCLASS(Blueprintable)
+class AStorySequenceActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AStorySequenceActor();
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence")
+	TObjectPtr<ULevelSequence> Sequence;
+
+	/** Set when the sequence finishes. The sequence never plays while this flag is set, which keeps it from replaying after a checkpoint reload. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence")
+	FName PlayedFlag;
+
+	/** Effect applied right after PlayedFlag when the sequence finishes. Same syntax as other story effects. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence")
+	FString FinishEffect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence")
+	EStorySequenceEndMode EndMode = EStorySequenceEndMode::ReturnToGameplay;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence")
+	bool bHidePlayer = false;
+
+	/** Real NPCs that the sequence replaces with spawnable stand-ins. Hidden only while the sequence runs. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Story Sequence")
+	TArray<TObjectPtr<AActor>> ActorsToHide;
+
+	UPROPERTY(BlueprintAssignable, Category = "Story Sequence")
+	FOnStorySequenceActorEvent OnSequenceStarted;
+
+	UPROPERTY(BlueprintAssignable, Category = "Story Sequence")
+	FOnStorySequenceActorEvent OnSequenceFinished;
+
+	/** True when the play condition holds and PlayedFlag is not set yet. */
+	bool CanPlay() const;
+
+	/** Called by UStorySequenceSubsystem. */
+	void NotifySequenceStarted();
+	void NotifySequenceFinished();
+
+protected:
+	virtual void PostInitializeComponents() override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Holds the play condition in StateCondition. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Story Sequence")
+	TObjectPtr<UStoryFlagComponent> StoryFlag;
+
+private:
+	UFUNCTION()
+	void HandleStateChanged(bool bActive, bool bInstant);
+
+	bool bFinished = false;
+};

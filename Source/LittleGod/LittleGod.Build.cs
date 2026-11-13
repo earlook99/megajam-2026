@@ -20,7 +20,9 @@ public class LittleGod : ModuleRules
 			"UMG",
 			"Slate",
 			"DeveloperSettings",
-			"NavigationSystem"
+			"NavigationSystem",
+			"LevelSequence",
+			"MovieScene"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });

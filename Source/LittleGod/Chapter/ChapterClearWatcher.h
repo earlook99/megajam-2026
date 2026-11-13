@@ -12,7 +12,10 @@ class UUserWidget;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnChapterClearedSignature);
 
 /**
- * Clears the chapter the moment its story-flag condition becomes true.
+ * Clears the chapter the moment its story-flag condition becomes true: freezes story time and the player's input
+ * until the level unloads, then starts the chapter transition.
+ * To play a clear sequence first, set the clear condition on an AStorySequenceActor with EndMode HoldLastFrame
+ * and use that actor's PlayedFlag as this watcher's condition.
  * Place one per chapter level and set the clear condition on the StoryFlag component's StateCondition.
  */
 UCLASS(Blueprintable)

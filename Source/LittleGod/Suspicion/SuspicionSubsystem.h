@@ -58,7 +58,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Suspicion")
 	void SetSuspicionPaused(bool bNewPaused);
 
-	/** Returns true if suspicion is currently paused (manually or because dialogue is active). */
+	/** Returns true if suspicion is currently paused (manually or because a dialogue or story sequence is active). */
 	UFUNCTION(BlueprintPure, Category = "Suspicion")
 	bool IsSuspicionPaused() const;
 

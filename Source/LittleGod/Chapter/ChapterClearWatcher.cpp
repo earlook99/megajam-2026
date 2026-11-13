@@ -3,6 +3,7 @@
 #include "Chapter/ChapterClearWatcher.h"
 #include "Chapter/ChapterSubsystem.h"
 #include "Story/StoryFlagComponent.h"
+#include "Story/StorySequenceSubsystem.h"
 #include "LittleGod.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -48,6 +49,11 @@ void AChapterClearWatcher::HandleStateChanged(bool bActive, bool bInstant)
 	UE_LOG(LogLittleGod, Log, TEXT("%s: chapter cleared (condition: %s)."), *GetName(), *StoryFlag->StateCondition);
 
 	OnChapterCleared.Broadcast();
+
+	if (UStorySequenceSubsystem* Sequences = GetWorld()->GetSubsystem<UStorySequenceSubsystem>())
+	{
+		Sequences->BeginLevelExit();
+	}
 
 	const UGameInstance* GameInstance = GetGameInstance();
 	UChapterSubsystem* Chapter = GameInstance ? GameInstance->GetSubsystem<UChapterSubsystem>() : nullptr;

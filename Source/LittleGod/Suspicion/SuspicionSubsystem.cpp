@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Suspicion/SuspicionSubsystem.h"
-#include "Story/DialogueSubsystem.h"
+#include "Story/StorySequenceSubsystem.h"
 #include "LittleGod.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -38,18 +38,7 @@ bool USuspicionSubsystem::IsSuspicionPaused() const
 		return true;
 	}
 
-	if (const UWorld* World = GetWorld())
-	{
-		if (const UDialogueSubsystem* DialogueSubsystem = World->GetSubsystem<UDialogueSubsystem>())
-		{
-			if (DialogueSubsystem->IsDialogueActive())
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
+	return UStorySequenceSubsystem::IsStoryTimeFrozen(GetWorld());
 }
 
 void USuspicionSubsystem::RegisterSafeZoneSource(const UObject* Source)
