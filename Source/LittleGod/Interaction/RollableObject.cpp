@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Interaction/RollableObject.h"
+#include "Interaction/CarrySlot.h"
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/InteractionComponent.h"
+#include "Story/StorySequenceSubsystem.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -24,6 +26,10 @@ ARollableObject::ARollableObject()
 	CollisionComponent->InitSphereRadius(50.0f);
 	CollisionComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 	CollisionComponent->SetSimulatePhysics(false);
+	CollisionComponent->SetNotifyRigidBodyCollision(true);
+	CollisionComponent->SetGenerateOverlapEvents(true);
+	CollisionComponent->SetLinearDamping(0.2f);
+	CollisionComponent->SetAngularDamping(0.25f);
 
 	MeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MeshComponent"));
 	MeshComponent->SetupAttachment(CollisionComponent);
@@ -31,26 +37,203 @@ ARollableObject::ARollableObject()
 	MeshComponent->SetSimulatePhysics(false);
 
 	InteractableComponent = CreateDefaultSubobject<UInteractableComponent>(TEXT("InteractableComponent"));
-	InteractableComponent->SetupAttachment(CollisionComponent);
-	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 60.0f));
+	InteractableComponent->SetupAttachment(SceneRoot);
+	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 65.0f));
+	InteractableComponent->SetUsingAbsoluteRotation(true);
+	InteractableComponent->SetWorldRotation(FRotator::ZeroRotator);
 
 	RollPromptText = NSLOCTEXT("Rolling", "RollPrompt", "Roll");
 	StopRollPromptText = NSLOCTEXT("Rolling", "StopRollPrompt", "Let Go");
-	InteractableComponent->SetPromptText(RollPromptText);
+	PickUpPromptText = NSLOCTEXT("Rolling", "PickUpPrompt", "Pick Up");
+	DropPromptText = NSLOCTEXT("Rolling", "DropPrompt", "Drop");
+	InteractableComponent->SetPromptText(PickUpPromptText);
+}
+
+void ARollableObject::UpdatePromptText()
+{
+	if (!InteractableComponent)
+	{
+		return;
+	}
+
+	if (bHeavyRollMode)
+	{
+		InteractableComponent->SetPromptText(bIsRolling ? StopRollPromptText : RollPromptText);
+	}
+	else
+	{
+		InteractableComponent->SetPromptText(bIsCarried ? DropPromptText : PickUpPromptText);
+	}
+}
+
+void ARollableObject::SetHeavyRollMode(bool bHeavy)
+{
+	bHeavyRollMode = bHeavy;
+	UpdatePromptText();
+}
+
+UPrimitiveComponent* ARollableObject::GetPhysicsPrimitive() const
+{
+	if (CollisionComponent)
+	{
+		return CollisionComponent;
+	}
+	if (MeshComponent)
+	{
+		return MeshComponent;
+	}
+	return Cast<UPrimitiveComponent>(GetRootComponent());
+}
+
+void ARollableObject::SetSimulatePhysicsState(bool bEnablePhysics)
+{
+	UPrimitiveComponent* PhysComp = GetPhysicsPrimitive();
+	if (!PhysComp)
+	{
+		return;
+	}
+
+	if (bIsFixed)
+	{
+		bEnablePhysics = false;
+	}
+
+	if (bEnablePhysics)
+	{
+		PhysComp->SetMobility(EComponentMobility::Movable);
+		PhysComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		PhysComp->SetGenerateOverlapEvents(true);
+		if (PhysComp != GetRootComponent())
+		{
+			PhysComp->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		}
+		PhysComp->SetSimulatePhysics(true);
+		PhysComp->WakeRigidBody();
+	}
+	else
+	{
+		const bool bWasSimulating = PhysComp->IsSimulatingPhysics();
+		const FVector CurrentPhysLoc = PhysComp->GetComponentLocation();
+		const FQuat CurrentMeshQuat = MeshComponent ? MeshComponent->GetComponentQuat() : PhysComp->GetComponentQuat();
+
+		PhysComp->SetSimulatePhysics(false);
+		PhysComp->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		PhysComp->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+
+		if (PhysComp != GetRootComponent())
+		{
+			if (bWasSimulating)
+			{
+				SetActorLocation(CurrentPhysLoc);
+			}
+			PhysComp->AttachToComponent(GetRootComponent(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+			PhysComp->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		}
+
+		if (MeshComponent && bWasSimulating)
+		{
+			MeshComponent->SetWorldRotation(CurrentMeshQuat);
+		}
+	}
+}
+
+void ARollableObject::SetFixed(bool bNewFixed)
+{
+	bIsFixed = bNewFixed;
+
+	if (bIsFixed)
+	{
+		if (bIsRolling)
+		{
+			StopRolling(true);
+		}
+		SetSimulatePhysicsState(false);
+		SetActorTickEnabled(false);
+	}
+	else
+	{
+		if (!bIsRolling)
+		{
+			SetSimulatePhysicsState(true);
+			SetActorTickEnabled(true);
+		}
+	}
+}
+
+void ARollableObject::UpdateStoryFreezeState()
+{
+	const bool bStoryFrozen = UStorySequenceSubsystem::IsStoryTimeFrozen(GetWorld());
+	if (bStoryFrozen == bPhysicsPausedForStory)
+	{
+		return;
+	}
+
+	bPhysicsPausedForStory = bStoryFrozen;
+	UPrimitiveComponent* PhysComp = GetPhysicsPrimitive();
+
+	if (bStoryFrozen)
+	{
+		if (PhysComp && PhysComp->IsSimulatingPhysics())
+		{
+			SavedStoryFrozenLinearVelocity = PhysComp->GetPhysicsLinearVelocity();
+			SavedStoryFrozenAngularVelocity = PhysComp->GetPhysicsAngularVelocityInDegrees();
+			PhysComp->SetSimulatePhysics(false);
+		}
+		else
+		{
+			SavedStoryFrozenLinearVelocity = FVector::ZeroVector;
+			SavedStoryFrozenAngularVelocity = FVector::ZeroVector;
+		}
+	}
+	else
+	{
+		if (!bIsRolling && !bIsFixed && PhysComp)
+		{
+			PhysComp->SetSimulatePhysics(true);
+			if (!SavedStoryFrozenLinearVelocity.IsNearlyZero())
+			{
+				PhysComp->SetPhysicsLinearVelocity(SavedStoryFrozenLinearVelocity);
+			}
+			if (!SavedStoryFrozenAngularVelocity.IsNearlyZero())
+			{
+				PhysComp->SetPhysicsAngularVelocityInDegrees(SavedStoryFrozenAngularVelocity);
+			}
+		}
+		SavedStoryFrozenLinearVelocity = FVector::ZeroVector;
+		SavedStoryFrozenAngularVelocity = FVector::ZeroVector;
+	}
 }
 
 void ARollableObject::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (CollisionComponent)
+	UpdatePromptText();
+
+	if (InteractableComponent)
 	{
-		CollisionComponent->SetSphereRadius(RollingRadius);
-		CollisionComponent->SetSimulatePhysics(false);
+		InteractableComponent->SetUsingAbsoluteRotation(true);
+		InteractableComponent->SetWorldRotation(FRotator::ZeroRotator);
 	}
-	if (MeshComponent)
+
+	UPrimitiveComponent* PhysComp = GetPhysicsPrimitive();
+	if (PhysComp)
 	{
-		MeshComponent->SetSimulatePhysics(false);
+		if (CollisionComponent)
+		{
+			CollisionComponent->SetSphereRadius(RollingRadius);
+		}
+
+		if (!bIsFixed)
+		{
+			SetSimulatePhysicsState(true);
+			SetActorTickEnabled(true);
+		}
+		else
+		{
+			SetSimulatePhysicsState(false);
+			SetActorTickEnabled(false);
+		}
 	}
 
 	LastLocation = GetActorLocation();
@@ -68,13 +251,12 @@ void ARollableObject::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 bool ARollableObject::StartRolling(AActor* Roller)
 {
-	if (bIsRolling || (bIsFalling && FallVelocityZ < -100.0f) || !Roller)
+	if (bIsRolling || bIsFixed || !Roller)
 	{
 		return false;
 	}
 
-	bIsFalling = false;
-	FallVelocityZ = 0.0f;
+	SetSimulatePhysicsState(false);
 	ReleaseVelocity = FVector::ZeroVector;
 
 	RollerActor = Roller;
@@ -161,9 +343,43 @@ bool ARollableObject::StopRolling(bool bIntentionalRelease)
 	OnRollEnded.Broadcast(this, Roller);
 	OnRollStateChanged.Broadcast(this, false);
 
-	CheckAndStartFalling();
-	if (!bIsFalling)
+	if (!bIsFixed)
 	{
+		SetSimulatePhysicsState(true);
+		UPrimitiveComponent* PhysComp = GetPhysicsPrimitive();
+		if (PhysComp)
+		{
+			PhysComp->SetPhysicsLinearVelocity(ReleaseVelocity);
+			if (ShapeType == ERollableShapeType::Sphere && RollingRadius > 1.0f && !ReleaseVelocity.IsNearlyZero())
+			{
+				const FVector RollAxis = FVector::CrossProduct(FVector::UpVector, ReleaseVelocity.GetSafeNormal2D());
+				const float AngularSpeedDeg = (ReleaseVelocity.Size2D() / RollingRadius) * (180.0f / UE_PI);
+				PhysComp->SetPhysicsAngularVelocityInDegrees(RollAxis * AngularSpeedDeg);
+			}
+		}
+		SetActorTickEnabled(true);
+
+		// Check if released directly inside a valid CarrySlot
+		if (CollisionComponent)
+		{
+			TArray<AActor*> OverlappingSlots;
+			CollisionComponent->GetOverlappingActors(OverlappingSlots, ACarrySlot::StaticClass());
+			for (AActor* SlotActor : OverlappingSlots)
+			{
+				if (ACarrySlot* Slot = Cast<ACarrySlot>(SlotActor))
+				{
+					if (Slot->CanAcceptRollableObject(this))
+					{
+						Slot->PlaceRollableObject(this, Roller, true);
+						break;
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		SetSimulatePhysicsState(false);
 		SetActorTickEnabled(false);
 	}
 
@@ -174,13 +390,27 @@ void ARollableObject::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	UpdateStoryFreezeState();
+
 	if (bIsRolling)
 	{
 		UpdateRollingPosition(DeltaTime);
 	}
-	else if (bIsFalling)
+	else if (!bIsFixed && CollisionComponent && CollisionComponent->IsSimulatingPhysics())
 	{
-		UpdateFalling(DeltaTime);
+		const FVector PhysLoc = CollisionComponent->GetComponentLocation();
+		if (SceneRoot)
+		{
+			SceneRoot->SetWorldLocation(PhysLoc);
+		}
+		LastLocation = PhysLoc;
+	}
+
+	if (InteractableComponent)
+	{
+		InteractableComponent->SetWorldLocationAndRotation(
+			GetActorLocation() + FVector(0.0f, 0.0f, RollingRadius + 25.0f),
+			FRotator::ZeroRotator);
 	}
 }
 
@@ -504,241 +734,6 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	}
 }
 
-void ARollableObject::CheckAndStartFalling()
-{
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		bIsFalling = false;
-		return;
-	}
-
-	const FVector CurrentLocation = GetActorLocation();
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RollableFallCheck), false, this);
-	if (RollerActor.IsValid())
-	{
-		QueryParams.AddIgnoredActor(RollerActor.Get());
-	}
-
-	FHitResult GroundHit;
-	const FVector TraceStart = CurrentLocation + FVector(0.0f, 0.0f, RollingRadius * 0.5f);
-	const FVector TraceEnd = CurrentLocation - FVector(0.0f, 0.0f, RollingRadius + 6.0f);
-	const bool bHasGround = World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, QueryParams);
-	const bool bHasMomentum = ReleaseVelocity.SizeSquared2D() > FMath::Square(15.0f);
-
-	if (bHasGround && !bHasMomentum)
-	{
-		bIsFalling = false;
-		FallVelocityZ = 0.0f;
-		ReleaseVelocity = FVector::ZeroVector;
-	}
-	else
-	{
-		bIsFalling = true;
-		FallVelocityZ = 0.0f;
-		SetActorTickEnabled(true);
-	}
-}
-
-void ARollableObject::UpdateFalling(float DeltaTime)
-{
-	UWorld* World = GetWorld();
-	if (!World || DeltaTime <= KINDA_SMALL_NUMBER)
-	{
-		return;
-	}
-
-	const float WalkableFloorZ = 0.7f;
-	const FVector StartLocation = GetActorLocation();
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RollableFallSweep), false, this);
-
-	const float SweepRadius = FMath::Max(10.0f, RollingRadius * 0.88f);
-	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(SweepRadius);
-	const float SweepLiftZ = FMath::Max(8.0f, RollingRadius * 0.2f);
-
-	// Check if currently resting on a walkable floor
-	FHitResult FloorHit;
-	const FVector FloorTraceStart = StartLocation + FVector(0.0f, 0.0f, RollingRadius * 0.5f);
-	const FVector FloorTraceEnd = StartLocation - FVector(0.0f, 0.0f, RollingRadius + 10.0f);
-	const bool bHasFloorBelow = World->LineTraceSingleByChannel(FloorHit, FloorTraceStart, FloorTraceEnd, ECC_WorldStatic, QueryParams);
-	const float FloorBallZ = bHasFloorBelow
-		? (FloorHit.ImpactPoint.Z + (RollingRadius / FMath::Max(0.5f, FloorHit.ImpactNormal.Z)))
-		: StartLocation.Z;
-	const bool bOnGround = bHasFloorBelow && FloorHit.ImpactNormal.Z >= WalkableFloorZ && (StartLocation.Z <= FloorBallZ + 10.0f) && (FallVelocityZ >= -10.0f);
-
-	if (!bOnGround)
-	{
-		// Airborne: maintain horizontal velocity while accelerating downward under gravity (parabolic arc)
-		FallVelocityZ = FMath::Max(FallVelocityZ - GravityAcceleration * DeltaTime, -2500.0f);
-		const FVector StepDelta(ReleaseVelocity.X * DeltaTime, ReleaseVelocity.Y * DeltaTime, FallVelocityZ * DeltaTime);
-		const FVector EndLocation = StartLocation + StepDelta;
-
-		FHitResult FallHit;
-		if (World->SweepSingleByChannel(
-			FallHit,
-			StartLocation,
-			EndLocation,
-			FQuat::Identity,
-			ECC_WorldStatic,
-			FCollisionShape::MakeSphere(RollingRadius),
-			QueryParams))
-		{
-			if (FallHit.ImpactNormal.Z >= WalkableFloorZ)
-			{
-				// Landed on walkable ground/slope: keep horizontal momentum so it rolls after landing
-				FVector LandedLocation = FallHit.Location;
-				LandedLocation.Z = FMath::Max(LandedLocation.Z, FallHit.ImpactPoint.Z + (RollingRadius / FMath::Max(0.5f, FallHit.ImpactNormal.Z)));
-				SetActorLocation(LandedLocation, false, nullptr, ETeleportType::None);
-				FallVelocityZ = 0.0f;
-			}
-			else
-			{
-				// Hit a wall while airborne: zero horizontal velocity into the wall and continue falling vertically
-				const FVector WallNormal2D = FallHit.ImpactNormal.GetSafeNormal2D();
-				if (!WallNormal2D.IsNearlyZero())
-				{
-					const float IntoWall = FVector::DotProduct(ReleaseVelocity, -WallNormal2D);
-					if (IntoWall > 0.0f)
-					{
-						ReleaseVelocity -= (-WallNormal2D) * IntoWall;
-					}
-				}
-				else
-				{
-					ReleaseVelocity = FVector::ZeroVector;
-				}
-
-				FVector HitPos = FallHit.Location + FallHit.ImpactNormal * 0.5f;
-				const float RemainingTime = (1.0f - FallHit.Time) * DeltaTime;
-				if (RemainingTime > KINDA_SMALL_NUMBER)
-				{
-					FHitResult VerticalHit;
-					const FVector VertEnd = HitPos + FVector(0.0f, 0.0f, FallVelocityZ * RemainingTime);
-					if (World->SweepSingleByChannel(VerticalHit, HitPos, VertEnd, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeSphere(RollingRadius), QueryParams))
-					{
-						HitPos = VerticalHit.Location;
-						if (VerticalHit.ImpactNormal.Z >= WalkableFloorZ)
-						{
-							HitPos.Z = FMath::Max(HitPos.Z, VerticalHit.ImpactPoint.Z + RollingRadius);
-							FallVelocityZ = 0.0f;
-						}
-					}
-					else
-					{
-						HitPos = VertEnd;
-					}
-				}
-				SetActorLocation(HitPos, false, nullptr, ETeleportType::None);
-			}
-		}
-		else
-		{
-			SetActorLocation(EndLocation, false, nullptr, ETeleportType::None);
-		}
-	}
-	else
-	{
-		// On ground: roll along floor/slope with slope gravity and friction deceleration
-		FallVelocityZ = 0.0f;
-
-		if (FloorHit.ImpactNormal.Z < 0.999f)
-		{
-			const FVector SlopeGravity = FVector::VectorPlaneProject(FVector(0.0f, 0.0f, -GravityAcceleration * 0.7f), FloorHit.ImpactNormal);
-			ReleaseVelocity.X += SlopeGravity.X * DeltaTime;
-			ReleaseVelocity.Y += SlopeGravity.Y * DeltaTime;
-		}
-
-		const float Speed2D = ReleaseVelocity.Size2D();
-		const float NewSpeed2D = FMath::Max(0.0f, Speed2D - ReleaseFrictionDeceleration * DeltaTime);
-		ReleaseVelocity = (Speed2D > KINDA_SMALL_NUMBER)
-			? (ReleaseVelocity.GetSafeNormal2D() * FMath::Min(NewSpeed2D, 1000.0f))
-			: FVector::ZeroVector;
-
-		const FVector HorizontalDelta(ReleaseVelocity.X * DeltaTime, ReleaseVelocity.Y * DeltaTime, 0.0f);
-		FVector TargetLocation = StartLocation + HorizontalDelta;
-
-		if (HorizontalDelta.SizeSquared2D() > KINDA_SMALL_NUMBER)
-		{
-			FHitResult WallSweepHit;
-			if (World->SweepSingleByChannel(
-				WallSweepHit,
-				StartLocation + FVector(0.0f, 0.0f, SweepLiftZ),
-				TargetLocation + FVector(0.0f, 0.0f, SweepLiftZ),
-				FQuat::Identity,
-				ECC_WorldStatic,
-				SphereShape,
-				QueryParams))
-			{
-				if (WallSweepHit.bBlockingHit && WallSweepHit.ImpactNormal.Z < WalkableFloorZ)
-				{
-					TargetLocation.X = WallSweepHit.Location.X;
-					TargetLocation.Y = WallSweepHit.Location.Y;
-					ReleaseVelocity = FVector::ZeroVector;
-				}
-			}
-
-			// Contour to floor at new XY unless it rolled over a ledge
-			FHitResult NextFloorHit;
-			const FVector NextTraceStart(TargetLocation.X, TargetLocation.Y, StartLocation.Z + RollingRadius + MaxStepUpHeight);
-			const FVector NextTraceEnd(TargetLocation.X, TargetLocation.Y, StartLocation.Z - RollingRadius - GroundTraceDistance);
-			const bool bHasNextFloor = World->LineTraceSingleByChannel(NextFloorHit, NextTraceStart, NextTraceEnd, ECC_WorldStatic, QueryParams);
-			const float CurrentBottomZ = StartLocation.Z - RollingRadius;
-
-			if (!bHasNextFloor || (CurrentBottomZ - NextFloorHit.ImpactPoint.Z > MaxDropHeight) || NextFloorHit.ImpactNormal.Z < WalkableFloorZ)
-			{
-				// Rolled over a ledge while unattached: switch to airborne immediately and preserve forward momentum
-				bIsFalling = true;
-				FallVelocityZ = 0.0f;
-				SetActorLocation(TargetLocation, false, nullptr, ETeleportType::None);
-				return;
-			}
-			else
-			{
-				TargetLocation.Z = NextFloorHit.ImpactPoint.Z + (RollingRadius / FMath::Max(0.5f, NextFloorHit.ImpactNormal.Z));
-			}
-
-			SetActorLocation(TargetLocation, false, nullptr, ETeleportType::None);
-		}
-	}
-
-	// Update visual mesh rotation during coasting / falling
-	const FVector CurrentLocation = GetActorLocation();
-	const FVector ActualDeltaMove = CurrentLocation - LastLocation;
-	LastLocation = CurrentLocation;
-
-	const float DistanceMoved2D = ActualDeltaMove.Size2D();
-	if (DistanceMoved2D > KINDA_SMALL_NUMBER && RollingRadius > 1.0f && MeshComponent)
-	{
-		const float AngleDeg = (DistanceMoved2D / RollingRadius) * (180.0f / UE_PI);
-		const FVector MoveDir = ActualDeltaMove.GetSafeNormal2D();
-
-		if (ShapeType == ERollableShapeType::Sphere)
-		{
-			const FVector RotationAxis = FVector::CrossProduct(FVector::UpVector, MoveDir).GetSafeNormal();
-			const FQuat DeltaQuat(RotationAxis, FMath::DegreesToRadians(AngleDeg));
-			MeshComponent->AddWorldRotation(DeltaQuat);
-		}
-		else // Cylinder
-		{
-			const float DirectionSign = FMath::Sign(FVector::DotProduct(MoveDir, LastRollerForwardAxis));
-			const FQuat DeltaQuat(LastRollerRightAxis, FMath::DegreesToRadians(AngleDeg * (DirectionSign != 0.0f ? DirectionSign : 1.0f)));
-			MeshComponent->AddWorldRotation(DeltaQuat);
-		}
-	}
-
-	// Stop ticking when settled on the ground
-	if (bOnGround && ReleaseVelocity.SizeSquared2D() <= FMath::Square(10.0f))
-	{
-		bIsFalling = false;
-		FallVelocityZ = 0.0f;
-		ReleaseVelocity = FVector::ZeroVector;
-		if (!bIsRolling)
-		{
-			SetActorTickEnabled(false);
-		}
-	}
-}
-
 void ARollableObject::ApplyInertiaToRoller(AActor* Roller)
 {
 	ACharacter* Character = Cast<ACharacter>(Roller);
@@ -798,33 +793,208 @@ void ARollableObject::RestoreInertiaFromRoller(AActor* Roller)
 	MoveComp->bOrientRotationToMovement = bSavedOrientRotationToMovement;
 }
 
+bool ARollableObject::PickUp(AActor* Carrier)
+{
+	if (bIsFixed || bIsCarried || bIsRolling || !Carrier)
+	{
+		return false;
+	}
+
+	SetSimulatePhysicsState(false);
+
+	if (CollisionComponent)
+	{
+		CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	AttachToActor(Carrier, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	SetActorRelativeLocation(HoldOffset);
+	SetActorRelativeRotation(HoldRotation);
+
+	bIsCarried = true;
+	CarrierActor = Carrier;
+	UpdatePromptText();
+
+	return true;
+}
+
+void ARollableObject::Drop(const FVector& DropLocation, const FRotator& DropRotation)
+{
+	AActor* FormerCarrier = CarrierActor.Get();
+
+	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	SetActorLocationAndRotation(DropLocation, DropRotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	bIsCarried = false;
+	CarrierActor.Reset();
+
+	if (CollisionComponent)
+	{
+		CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+
+	SetSimulatePhysicsState(true);
+	if (CollisionComponent)
+	{
+		CollisionComponent->WakeRigidBody();
+	}
+
+	UpdatePromptText();
+
+	// Immediate slot check for gentle place-downs
+	if (CollisionComponent)
+	{
+		TArray<AActor*> OverlappingSlots;
+		CollisionComponent->GetOverlappingActors(OverlappingSlots, ACarrySlot::StaticClass());
+		for (AActor* SlotActor : OverlappingSlots)
+		{
+			if (ACarrySlot* Slot = Cast<ACarrySlot>(SlotActor))
+			{
+				if (Slot->CanAcceptRollableObject(this))
+				{
+					Slot->PlaceRollableObject(this, FormerCarrier, true);
+					break;
+				}
+			}
+		}
+	}
+}
+
+void ARollableObject::DropAtHoldLocation()
+{
+	Drop(GetActorLocation(), FRotator(0.0f, GetActorRotation().Yaw, 0.0f));
+}
+
 void ARollableObject::OnInteract_Implementation(AActor* Interactor)
 {
-	if (bIsRolling && Interactor == RollerActor.Get())
+	if (bIsFixed || !Interactor)
 	{
-		StopRolling(true);
+		return;
 	}
-	else if (!bIsRolling && !(bIsFalling && FallVelocityZ < -100.0f))
+
+	if (bHeavyRollMode)
 	{
-		StartRolling(Interactor);
+		if (bIsRolling && Interactor == RollerActor.Get())
+		{
+			StopRolling(true);
+		}
+		else if (!bIsRolling)
+		{
+			StartRolling(Interactor);
+		}
+	}
+	else
+	{
+		if (bIsCarried && Interactor == CarrierActor.Get())
+		{
+			if (UInteractionComponent* InterComp = Interactor->FindComponentByClass<UInteractionComponent>())
+			{
+				InterComp->DropCarriedObject();
+			}
+			else
+			{
+				DropAtHoldLocation();
+			}
+		}
+		else if (!bIsCarried)
+		{
+			if (UInteractionComponent* InterComp = Interactor->FindComponentByClass<UInteractionComponent>())
+			{
+				InterComp->PickUpRollableObject(this);
+			}
+			else
+			{
+				PickUp(Interactor);
+			}
+		}
 	}
 }
 
 bool ARollableObject::CanInteract_Implementation(AActor* Interactor) const
 {
-	if (bIsFalling && FallVelocityZ < -100.0f)
+	if (bIsFixed || !Interactor)
 	{
 		return false;
 	}
-	if (!bIsRolling)
+
+	if (bHeavyRollMode)
 	{
-		return true;
+		if (!bIsRolling)
+		{
+			return true;
+		}
+		return Interactor == RollerActor.Get();
 	}
-	return Interactor == RollerActor.Get();
+	else
+	{
+		if (!bIsCarried)
+		{
+			const UInteractionComponent* InterComp = Interactor->FindComponentByClass<UInteractionComponent>();
+			return InterComp && !InterComp->IsCarrying();
+		}
+		return Interactor == CarrierActor.Get();
+	}
 }
 
 FText ARollableObject::GetInteractPromptText_Implementation() const
 {
-	return bIsRolling ? StopRollPromptText : RollPromptText;
+	if (bHeavyRollMode)
+	{
+		return bIsRolling ? StopRollPromptText : RollPromptText;
+	}
+	return bIsCarried ? DropPromptText : PickUpPromptText;
 }
+
+void ARollableObject::SetRollingRadius(float NewRadius)
+{
+	RollingRadius = FMath::Max(5.0f, NewRadius);
+	if (CollisionComponent)
+	{
+		CollisionComponent->SetSphereRadius(RollingRadius);
+	}
+}
+
+void ARollableObject::NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer)
+{
+	if (!Slot)
+	{
+		return;
+	}
+
+	if (bIsRolling)
+	{
+		StopRolling(true);
+	}
+
+	if (bIsCarried)
+	{
+		bIsCarried = false;
+		CarrierActor.Reset();
+	}
+
+	CurrentSlot = Slot;
+	SetFixed(true);
+
+	if (USceneComponent* TargetSnapPoint = Slot->GetSnapPoint())
+	{
+		SetActorLocationAndRotation(TargetSnapPoint->GetComponentLocation(), TargetSnapPoint->GetComponentRotation());
+		AttachToComponent(TargetSnapPoint, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	}
+
+	if (CollisionComponent)
+	{
+		CollisionComponent->AttachToComponent(SceneRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		CollisionComponent->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+
+	if (InteractableComponent)
+	{
+		InteractableComponent->SetPromptFocused(false);
+		InteractableComponent->SetPromptVisible(false);
+	}
+}
+
 

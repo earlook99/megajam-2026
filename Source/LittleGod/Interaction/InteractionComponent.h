@@ -92,6 +92,10 @@ protected:
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ACarryableObject> CarriedObject;
 
+	/** Rollable object currently carried by the owner, if any. */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<ARollableObject> CarriedRollableObject;
+
 	/** Object currently being rolled by the owner, if any. */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ARollableObject> CurrentRollingObject;
@@ -134,17 +138,33 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction|MinorMagic")
 	static bool IsActorUsingMinorMagic(const AActor* Actor);
 
-	/** Returns true if the owner is currently carrying an ACarryableObject. */
+	/** Returns true if the owner is currently carrying an ACarryableObject or ARollableObject. */
 	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
-	bool IsCarrying() const { return CarriedObject.IsValid(); }
+	bool IsCarrying() const { return CarriedObject.IsValid() || CarriedRollableObject.IsValid(); }
+
+	/** Returns true if carrying an ACarryableObject. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
+	bool IsCarryingCarryableObject() const { return CarriedObject.IsValid(); }
+
+	/** Returns true if carrying an ARollableObject. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
+	bool IsCarryingRollableObject() const { return CarriedRollableObject.IsValid(); }
 
 	/** Returns the currently carried object, or nullptr. */
 	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
 	ACarryableObject* GetCarriedObject() const { return CarriedObject.Get(); }
 
+	/** Returns the currently carried rollable object, or nullptr. */
+	UFUNCTION(BlueprintPure, Category = "Interaction|Carry")
+	ARollableObject* GetCarriedRollableObject() const { return CarriedRollableObject.Get(); }
+
 	/** Picks up the specified carryable object if not already carrying one. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
 	bool PickUpObject(ACarryableObject* ObjectToCarry);
+
+	/** Picks up the specified rollable object if not already carrying one. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
+	bool PickUpRollableObject(ARollableObject* ObjectToCarry);
 
 	/** Places the currently carried object into the specified slot if compatible. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")

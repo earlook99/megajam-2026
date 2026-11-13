@@ -74,6 +74,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry")
 	bool bDisableCollisionWhileCarried = false;
 
+	/** If true, dropping this object will release it at its current held transform instead of tracing down to the floor. Useful for physics drops like falling snowballs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Drop")
+	bool bDropFromCarrierHoldLocation = false;
+
+	/** If true, physics simulation is always enabled when dropped onto the ground (e.g. falling snowballs). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Physics")
+	bool bSimulatePhysicsWhenDropped = false;
+
 	/** Optional story flag effect applied via UStoryStateSubsystem::ApplyEffect when picked up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Story")
 	FString OnPickedUpEffect;
@@ -151,6 +159,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Carry")
 	FName GetItemTag() const { return ItemTag; }
 
+	/** Sets the item tag used for slot filtering. */
+	UFUNCTION(BlueprintCallable, Category = "Carry")
+	void SetItemTag(FName InTag) { ItemTag = InTag; }
+
+	/** Sets whether this object drops directly from its held transform instead of floor-tracing. */
+	UFUNCTION(BlueprintCallable, Category = "Carry|Drop")
+	void SetDropFromCarrierHoldLocation(bool bDrop) { bDropFromCarrierHoldLocation = bDrop; }
+
+	/** Sets whether physics simulation is enabled when dropped. */
+	UFUNCTION(BlueprintCallable, Category = "Carry|Physics")
+	void SetSimulatePhysicsWhenDropped(bool bSimulate) { bSimulatePhysicsWhenDropped = bSimulate; }
+
+	/** Returns true if physics simulation is enabled when dropped. */
+	UFUNCTION(BlueprintPure, Category = "Carry|Physics")
+	bool ShouldSimulatePhysicsWhenDropped() const { return bSimulatePhysicsWhenDropped; }
+
 	/** Returns whether this object is currently carried by an actor. */
 	UFUNCTION(BlueprintPure, Category = "Carry")
 	bool IsCarried() const { return bIsCarried; }
@@ -158,6 +182,10 @@ public:
 	/** Returns the actor currently carrying this object, or nullptr. */
 	UFUNCTION(BlueprintPure, Category = "Carry")
 	AActor* GetCarrierActor() const { return CarrierActor.Get(); }
+
+	/** Returns true if this object drops directly from its held transform instead of floor-tracing. */
+	UFUNCTION(BlueprintPure, Category = "Carry|Drop")
+	bool ShouldDropFromCarrierHoldLocation() const { return bDropFromCarrierHoldLocation; }
 
 	/** Returns the slot this object is currently placed in, or nullptr. */
 	UFUNCTION(BlueprintPure, Category = "Carry")

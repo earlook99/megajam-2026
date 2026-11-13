@@ -11,8 +11,10 @@ class USceneComponent;
 class USphereComponent;
 class UInteractableComponent;
 class ACarryableObject;
+class ARollableObject;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCarrySlotChangedSignature, ACarrySlot*, Slot, ACarryableObject*, CarryableObject, AActor*, Interactor);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnRollablePlacedInSlotSignature, ACarrySlot*, Slot, ARollableObject*, RollableObject, AActor*, Interactor);
 
 /**
  * Target placement slot where the player can place a carried ACarryableObject
@@ -35,6 +37,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "CarrySlot|Events")
 	FOnCarrySlotChangedSignature OnItemRemoved;
 
+	/** Fired when a rollable object is placed into this slot. */
+	UPROPERTY(BlueprintAssignable, Category = "CarrySlot|Events")
+	FOnRollablePlacedInSlotSignature OnRollablePlaced;
+
 protected:
 	/** Root scene component. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -43,6 +49,10 @@ protected:
 	/** Query-only sphere volume so UInteractionComponent::UpdateNearbyInteractables overlap scans detect this slot even without a mesh. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USphereComponent> DetectionSphere;
+
+	/** Overlap trigger sphere for auto-placement. If bAutoPlaceOnOverlap is true, falling/dropped objects entering this sphere are placed. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USphereComponent> OverlapSphere;
 
 	/** Transform point where a placed ACarryableObject snaps and attaches. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -55,6 +65,10 @@ protected:
 	/** Required ItemTag on the ACarryableObject. If None, any ACarryableObject is accepted. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot")
 	FName RequiredItemTag = NAME_None;
+
+	/** If true, overlapping carryable objects that match requirements are automatically placed into this slot (useful for falling snowballs). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Placement")
+	bool bAutoPlaceOnOverlap = true;
 
 	/** Whether an item placed in this slot is allowed to be picked up again. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot")
@@ -72,6 +86,18 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "CarrySlot")
 	TObjectPtr<ACarryableObject> InitialPlacedObject;
 
+	/** Optional story flag that determines whether this slot should be restored as occupied when loading a checkpoint. If None, checks the first token in OnPlacedEffect. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Story")
+	FName RestoredByFlag = NAME_None;
+
+	/** Specific object to restore in this slot when RestoredByFlag is active. If nullptr, falls back to InitialPlacedObject. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "CarrySlot|Story")
+	TObjectPtr<ACarryableObject> RestoreTargetObject;
+
+	/** Specific rollable object to restore in this slot when RestoredByFlag is active. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "CarrySlot|Story")
+	TObjectPtr<ARollableObject> RestoreTargetRollableObject;
+
 	/** Optional story flag condition required to place an item into this slot (evaluated via UStoryStateSubsystem::EvaluateCondition). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Story")
 	FString PlaceCondition;
@@ -88,6 +114,10 @@ protected:
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "CarrySlot")
 	TWeakObjectPtr<ACarryableObject> PlacedObject;
 
+	/** Currently placed rollable object in this slot, if any. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "CarrySlot")
+	TWeakObjectPtr<ARollableObject> PlacedRollableObject;
+
 	virtual void BeginPlay() override;
 
 	/** Applies a story flag effect string through UStoryStateSubsystem if non-empty. */
@@ -95,6 +125,9 @@ protected:
 
 	/** Evaluates a story flag condition string through UStoryStateSubsystem. Empty returns true. */
 	bool EvaluateStoryCondition(const FString& ConditionString) const;
+
+	UFUNCTION()
+	void OnOverlapSphereBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	/** Blueprint hook called when an item is placed into this slot. */
 	UFUNCTION(BlueprintImplementableEvent, Category = "CarrySlot|Events", meta = (DisplayName = "On Item Placed"))
@@ -115,6 +148,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	bool CanAcceptObject(const ACarryableObject* Object) const;
 
+	/** Returns true if this slot is currently empty and can accept the given RollableObject. */
+	UFUNCTION(BlueprintPure, Category = "CarrySlot")
+	bool CanAcceptRollableObject(const ARollableObject* Object) const;
+
 	/** Returns true if the currently placed item is allowed to be removed right now. */
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	bool CanRemoveItem() const;
@@ -123,24 +160,62 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
 	bool PlaceObject(ACarryableObject* Object, AActor* Placer = nullptr, bool bApplyStoryEffect = true);
 
+	/** Places the given rollable object into this slot, snapping it to SnapPoint, setting it Fixed, and applying OnPlacedEffect. */
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	bool PlaceRollableObject(ARollableObject* Object, AActor* Placer = nullptr, bool bApplyStoryEffect = true);
+
 	/** Called when the placed object is picked up from this slot; clears PlacedObject and applies OnRemovedEffect. */
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
 	void NotifyItemRemoved(ACarryableObject* Object, AActor* Remover = nullptr);
 
 	/** Returns true if an object is currently placed in this slot. */
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
-	bool IsOccupied() const { return PlacedObject.IsValid(); }
+	bool IsOccupied() const { return PlacedObject.IsValid() || PlacedRollableObject.IsValid(); }
 
 	/** Returns the object currently placed in this slot, or nullptr. */
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	ACarryableObject* GetPlacedObject() const { return PlacedObject.Get(); }
 
+	/** Returns the rollable object currently placed in this slot, or nullptr. */
+	UFUNCTION(BlueprintPure, Category = "CarrySlot")
+	ARollableObject* GetPlacedRollableObject() const { return PlacedRollableObject.Get(); }
+
 	/** Returns the scene component where placed items snap to. */
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	USceneComponent* GetSnapPoint() const { return SnapPoint; }
 
+	/** Returns the auto-placement overlap sphere component. */
+	UFUNCTION(BlueprintPure, Category = "CarrySlot")
+	USphereComponent* GetOverlapSphere() const { return OverlapSphere; }
+
 	/** Returns the interactable component. */
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	UInteractableComponent* GetInteractableComponent() const { return InteractableComponent; }
+
+	// ~Begin Setters
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetRequiredItemTag(FName InTag) { RequiredItemTag = InTag; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetAutoPlaceOnOverlap(bool bAuto) { bAutoPlaceOnOverlap = bAuto; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetPrerequisiteLowerSlot(ACarrySlot* InSlot) { PrerequisiteLowerSlot = InSlot; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetDependentUpperSlot(ACarrySlot* InSlot) { DependentUpperSlot = InSlot; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetOnPlacedEffect(const FString& InEffect) { OnPlacedEffect = InEffect; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetRestoredByFlag(FName InFlag) { RestoredByFlag = InFlag; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetRestoreTargetObject(ACarryableObject* InObject) { RestoreTargetObject = InObject; }
+
+	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
+	void SetRestoreTargetRollableObject(ARollableObject* InObject) { RestoreTargetRollableObject = InObject; }
+	// ~End Setters
 };
 

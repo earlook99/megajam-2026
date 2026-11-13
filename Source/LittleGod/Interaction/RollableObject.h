@@ -11,6 +11,7 @@ class USceneComponent;
 class USphereComponent;
 class UStaticMeshComponent;
 class UInteractableComponent;
+class ACarrySlot;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRollStateChangedSignature, ARollableObject*, RollableObject, bool, bIsRolling);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRollStartedSignature, ARollableObject*, RollableObject, AActor*, Roller);
@@ -70,6 +71,10 @@ protected:
 	/** Shape type (Sphere vs Cylinder). Used for rolling rotation orientation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling")
 	ERollableShapeType ShapeType = ERollableShapeType::Sphere;
+
+	/** Item tag identifying this rollable object (e.g. "SnowballBody", "SnowballHead", "Cork"). Checked by ACarrySlot. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling")
+	FName ItemTag = NAME_None;
 
 	/** Effective rolling radius in centimeters (used to compute visual roll rotation angle). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling", meta = (ClampMin = "5.0"))
@@ -145,20 +150,59 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|UI")
 	FText StopRollPromptText;
 
+	/** If true, the object is pinned/fixed in place (e.g. seated in a slot or mechanism) and cannot be rolled or simulate physics. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling")
+	bool bIsFixed = false;
+
+	/** If true, interacting with E triggers heavy two-handed rolling mode. If false, E picks up the object in hands. In both modes, body bump rolls by physics. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Interaction")
+	bool bHeavyRollMode = false;
+
+	/** Prompt text displayed when ready to pick up in carry mode. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|UI")
+	FText PickUpPromptText;
+
+	/** Prompt text displayed when currently carried in carry mode. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|UI")
+	FText DropPromptText;
+
+	/** Relative location offset applied when carried in hands. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Attachment")
+	FVector HoldOffset = FVector(60.0f, 0.0f, 10.0f);
+
+	/** Relative rotation applied when carried in hands. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Attachment")
+	FRotator HoldRotation = FRotator::ZeroRotator;
+
+	/** Actor currently carrying this object in hands, if any. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
+	TWeakObjectPtr<AActor> CarrierActor;
+
+	/** Whether this object is currently carried in hands. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
+	bool bIsCarried = false;
+
 	/** Current actor rolling this object, if any. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
 	TWeakObjectPtr<AActor> RollerActor;
+
+	/** Slot currently holding this object, if any. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
+	TWeakObjectPtr<ACarrySlot> CurrentSlot;
 
 	/** Whether this object is currently being rolled. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
 	bool bIsRolling = false;
 
-	/** Whether this object is currently falling under gravity after rolling stopped. */
-	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
-	bool bIsFalling = false;
+	/** Whether physics was paused because story time / dialogue was frozen. */
+	UPROPERTY(Transient)
+	bool bPhysicsPausedForStory = false;
 
-	/** Current vertical velocity (cm/s) while falling. */
-	float FallVelocityZ = 0.0f;
+	/** Linear velocity saved while story time / dialogue is frozen. */
+	FVector SavedStoryFrozenLinearVelocity = FVector::ZeroVector;
+
+	/** Angular velocity saved while story time / dialogue is frozen. */
+	FVector SavedStoryFrozenAngularVelocity = FVector::ZeroVector;
 
 	/** Horizontal velocity (cm/s) preserved when rolling stops or the object drops off a ledge. */
 	FVector ReleaseVelocity = FVector::ZeroVector;
@@ -192,11 +236,14 @@ protected:
 	/** Updates actor transform to stay in front of roller and calculates mesh visual roll rotation. */
 	void UpdateRollingPosition(float DeltaTime);
 
-	/** Updates vertical falling movement under gravity until landing on a floor. */
-	void UpdateFalling(float DeltaTime);
+	/** Monitors story sequence / dialogue pause state and freezes/resumes physics simulation accordingly. */
+	void UpdateStoryFreezeState();
 
-	/** Checks if the object needs to fall to the ground below and starts falling if needed. */
-	void CheckAndStartFalling();
+	/** Switches physics simulation on the primitive component. */
+	void SetSimulatePhysicsState(bool bEnablePhysics);
+
+	/** Returns the primitive component responsible for physics and movement. */
+	UPrimitiveComponent* GetPhysicsPrimitive() const;
 
 public:
 	/** Starts rolling this object with the given roller actor. */
@@ -207,6 +254,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rolling")
 	bool StopRolling(bool bIntentionalRelease = false);
 
+	/** Pins or unpins this object in place (disabling physics and interaction when fixed). */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void SetFixed(bool bNewFixed);
+
+	/** Returns true if this object is fixed in place. */
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	bool IsFixed() const { return bIsFixed; }
+
 	/** Returns true if this object is currently being rolled. */
 	UFUNCTION(BlueprintPure, Category = "Rolling")
 	bool IsRolling() const { return bIsRolling; }
@@ -214,6 +269,61 @@ public:
 	/** Returns the actor currently rolling this object. */
 	UFUNCTION(BlueprintPure, Category = "Rolling")
 	AActor* GetRollerActor() const { return RollerActor.Get(); }
+
+	/** Returns the item tag of this rollable object. */
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	FName GetItemTag() const { return ItemTag; }
+
+	/** Sets the item tag of this rollable object. */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void SetItemTag(FName InTag) { ItemTag = InTag; }
+
+	/** Snaps and pins this rollable object into the given slot. */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer);
+
+	/** Returns the slot this object is currently placed in, or nullptr. */
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	ACarrySlot* GetCurrentSlot() const { return CurrentSlot.Get(); }
+
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	USphereComponent* GetCollisionComponent() const { return CollisionComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	UStaticMeshComponent* GetMeshComponent() const { return MeshComponent; }
+
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	float GetRollingRadius() const { return RollingRadius; }
+
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void SetRollingRadius(float NewRadius);
+
+	/** Sets whether this object uses heavy two-handed roll mode (true) or hand carry mode (false). */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void SetHeavyRollMode(bool bHeavy);
+
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	bool IsHeavyRollMode() const { return bHeavyRollMode; }
+
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	bool IsCarried() const { return bIsCarried; }
+
+	UFUNCTION(BlueprintPure, Category = "Rolling")
+	AActor* GetCarrierActor() const { return CarrierActor.Get(); }
+
+	/** Picks up this object in hands. */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	bool PickUp(AActor* Carrier);
+
+	/** Drops this object from hands at the given location and rotation. */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void Drop(const FVector& DropLocation, const FRotator& DropRotation);
+
+	/** Drops this object from hands at its current held transform into physics simulation. */
+	UFUNCTION(BlueprintCallable, Category = "Rolling")
+	void DropAtHoldLocation();
+
+	void UpdatePromptText();
 
 	// --- IInteractable Interface ---
 	virtual void OnInteract_Implementation(AActor* Interactor) override;

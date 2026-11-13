@@ -13,13 +13,18 @@
 
 UInteractableComponent::UInteractableComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 	PromptText = NSLOCTEXT("Interaction", "DefaultPrompt", "Interact");
 }
 
 void UInteractableComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	const float RelDist = GetRelativeLocation().Size();
+	InitialVerticalOffset = (RelDist > 1.0f) ? RelDist : 60.0f;
+	UpdateWorldPromptPosition();
 
 	if (!PromptWidgetClass)
 	{
@@ -95,11 +100,34 @@ void UInteractableComponent::PlayPeriodicSound()
 	}
 }
 
+void UInteractableComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UpdateWorldPromptPosition();
+}
+
+void UInteractableComponent::UpdateWorldPromptPosition() const
+{
+	if (USceneComponent* Parent = GetAttachParent())
+	{
+		UInteractableComponent* MutableThis = const_cast<UInteractableComponent*>(this);
+		MutableThis->SetWorldLocationAndRotation(
+			Parent->GetComponentLocation() + FVector(0.0f, 0.0f, InitialVerticalOffset),
+			FRotator::ZeroRotator);
+	}
+}
+
 void UInteractableComponent::SetPromptVisible(bool bNewVisible)
 {
 	if (PromptWidgetComponent)
 	{
 		const bool bShouldShow = bNewVisible && bIsInteractable && PromptWidgetClass != nullptr;
+		if (bShouldShow)
+		{
+			UpdateWorldPromptPosition();
+		}
+		SetComponentTickEnabled(bShouldShow);
+
 		if (PromptWidgetComponent->IsVisible() != bShouldShow)
 		{
 			PromptWidgetComponent->SetVisibility(bShouldShow);
@@ -192,6 +220,8 @@ bool UInteractableComponent::CanInteract(AActor* Interactor) const
 	{
 		return false;
 	}
+
+	UpdateWorldPromptPosition();
 
 	if (const AActor* Owner = GetOwner())
 	{

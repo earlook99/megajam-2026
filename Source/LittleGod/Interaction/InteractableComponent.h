@@ -67,10 +67,17 @@ protected:
 	/** Whether this interactable is currently focused (looked at) by the player. */
 	bool bIsFocused = false;
 
+	/** Saved vertical offset above the parent component in world +Z so parent rotation never orbits the prompt UI. */
+	float InitialVerticalOffset = 60.0f;
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** Updates world position directly above the attach parent (+Z) regardless of parent rotation. */
+	void UpdateWorldPromptPosition() const;
 	/** Shows or hides the floating interaction prompt widget. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")
 	void SetPromptVisible(bool bNewVisible);
@@ -100,6 +107,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	float GetInteractionRadius() const { return InteractionRadius; }
+
+	UFUNCTION(BlueprintCallable, Category = "Interaction")
+	void SetInteractionRadius(float NewRadius) { InteractionRadius = FMath::Max(50.0f, NewRadius); }
 
 	/** Set the prompt widget class at runtime or from construction if needed. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|UI")

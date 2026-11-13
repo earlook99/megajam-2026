@@ -3,6 +3,7 @@
 #include "LittleGodGameMode.h"
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Suspicion/SuspicionSubsystem.h"
+#include "Snow/SnowmanBuildSpot.h"
 #include "UI/FailureNoticeWidget.h"
 #include "UI/FadeSubsystem.h"
 #include "LittleGod.h"
@@ -53,6 +54,32 @@ void ALittleGodGameMode::BeginPlay()
 		if (USuspicionSubsystem* SuspicionSubsystem = World->GetSubsystem<USuspicionSubsystem>())
 		{
 			SuspicionSubsystem->OnSuspicionMaxed.AddUniqueDynamic(this, &ALittleGodGameMode::HandleSuspicionMaxed);
+		}
+
+		// Ensure snowman test setup exists for immediate playtesting in test / ThirdPerson levels
+		const FString CurrentMap = World->GetMapName();
+		if (!CurrentMap.Contains(TEXT("MainMenu")) && !CurrentMap.Contains(TEXT("Sun")) && !CurrentMap.Contains(TEXT("Wind")))
+		{
+			FTimerHandle SnowmanTestTimerHandle;
+			World->GetTimerManager().SetTimer(SnowmanTestTimerHandle, [World]()
+			{
+				if (!World || UGameplayStatics::GetActorOfClass(World, ASnowmanBuildSpot::StaticClass()))
+				{
+					return;
+				}
+
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					if (APawn* PlayerPawn = PC->GetPawn())
+					{
+						const FVector SpawnLoc = PlayerPawn->GetActorLocation() + PlayerPawn->GetActorForwardVector() * 350.0f;
+						const FRotator SpawnRot = (-PlayerPawn->GetActorForwardVector()).Rotation();
+						FActorSpawnParameters Params;
+						Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+						World->SpawnActor<ASnowmanBuildSpot>(ASnowmanBuildSpot::StaticClass(), SpawnLoc, SpawnRot, Params);
+					}
+				}
+			}, 0.2f, false);
 		}
 	}
 }

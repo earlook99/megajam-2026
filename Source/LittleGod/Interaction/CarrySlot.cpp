@@ -2,6 +2,7 @@
 
 #include "Interaction/CarrySlot.h"
 #include "Interaction/CarryableObject.h"
+#include "Interaction/RollableObject.h"
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/InteractionComponent.h"
 #include "Story/StoryStateSubsystem.h"
@@ -18,29 +19,132 @@ ACarrySlot::ACarrySlot()
 
 	DetectionSphere = CreateDefaultSubobject<USphereComponent>(TEXT("DetectionSphere"));
 	DetectionSphere->SetupAttachment(SceneRoot);
-	DetectionSphere->InitSphereRadius(40.0f);
+	DetectionSphere->InitSphereRadius(130.0f);
 	DetectionSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	DetectionSphere->SetCollisionObjectType(ECC_WorldDynamic);
 	DetectionSphere->SetCollisionResponseToAllChannels(ECR_Overlap);
 	DetectionSphere->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	DetectionSphere->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	DetectionSphere->SetGenerateOverlapEvents(false);
+	DetectionSphere->SetGenerateOverlapEvents(true);
+
+	OverlapSphere = CreateDefaultSubobject<USphereComponent>(TEXT("OverlapSphere"));
+	OverlapSphere->SetupAttachment(SceneRoot);
+	OverlapSphere->InitSphereRadius(90.0f);
+	OverlapSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	OverlapSphere->SetCollisionObjectType(ECC_WorldDynamic);
+	OverlapSphere->SetCollisionResponseToAllChannels(ECR_Overlap);
+	OverlapSphere->SetGenerateOverlapEvents(true);
 
 	SnapPoint = CreateDefaultSubobject<USceneComponent>(TEXT("SnapPoint"));
 	SnapPoint->SetupAttachment(SceneRoot);
 
 	InteractableComponent = CreateDefaultSubobject<UInteractableComponent>(TEXT("InteractableComponent"));
 	InteractableComponent->SetupAttachment(SceneRoot);
-	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
+	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 30.0f));
+	InteractableComponent->SetInteractionRadius(200.0f);
 }
 
 void ACarrySlot::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (InitialPlacedObject && !PlacedObject.IsValid())
+	if (OverlapSphere)
+	{
+		OverlapSphere->OnComponentBeginOverlap.AddDynamic(this, &ACarrySlot::OnOverlapSphereBeginOverlap);
+
+		// Check for already overlapping candidates on BeginPlay
+		TArray<AActor*> OverlappingActors;
+		OverlapSphere->GetOverlappingActors(OverlappingActors);
+		for (AActor* Actor : OverlappingActors)
+		{
+			if (ACarryableObject* Candidate = Cast<ACarryableObject>(Actor))
+			{
+				if (!Candidate->IsCarried() && CanAcceptObject(Candidate))
+				{
+					PlaceObject(Candidate, nullptr, true);
+					break;
+				}
+			}
+			else if (ARollableObject* RollCandidate = Cast<ARollableObject>(Actor))
+			{
+				if (CanAcceptRollableObject(RollCandidate))
+				{
+					PlaceRollableObject(RollCandidate, nullptr, true);
+					break;
+				}
+			}
+		}
+	}
+
+	// 1. Check if checkpoint / story state restored this slot's placed state
+	bool bShouldBeRestored = false;
+	FName FlagToCheck = RestoredByFlag;
+	if (FlagToCheck.IsNone() && !OnPlacedEffect.IsEmpty())
+	{
+		TArray<FString> Tokens;
+		OnPlacedEffect.ParseIntoArray(Tokens, TEXT(","), true);
+		if (Tokens.Num() > 0)
+		{
+			FString First = Tokens[0].TrimStartAndEnd();
+			if (!First.StartsWith(TEXT("!")))
+			{
+				FlagToCheck = FName(*First);
+			}
+		}
+	}
+
+	if (!FlagToCheck.IsNone())
+	{
+		if (const UGameInstance* GI = GetGameInstance())
+		{
+			if (const UStoryStateSubsystem* StorySubsystem = GI->GetSubsystem<UStoryStateSubsystem>())
+			{
+				bShouldBeRestored = StorySubsystem->HasFlag(FlagToCheck);
+			}
+		}
+	}
+
+	if (bShouldBeRestored)
+	{
+		ACarryableObject* TargetObj = RestoreTargetObject ? RestoreTargetObject.Get() : InitialPlacedObject.Get();
+		if (TargetObj && !PlacedObject.IsValid())
+		{
+			PlaceObject(TargetObj, nullptr, false);
+		}
+		else if (RestoreTargetRollableObject && !PlacedRollableObject.IsValid())
+		{
+			PlaceRollableObject(RestoreTargetRollableObject.Get(), nullptr, false);
+		}
+	}
+	else if (InitialPlacedObject && !PlacedObject.IsValid())
 	{
 		PlaceObject(InitialPlacedObject, nullptr, false);
+	}
+}
+
+void ACarrySlot::OnOverlapSphereBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
+{
+	if (!bAutoPlaceOnOverlap || IsOccupied())
+	{
+		return;
+	}
+
+	if (ACarryableObject* Candidate = Cast<ACarryableObject>(OtherActor))
+	{
+		if (!Candidate->IsCarried() && CanAcceptObject(Candidate))
+		{
+			PlaceObject(Candidate, nullptr, true);
+			return;
+		}
+	}
+
+	if (ARollableObject* RollCandidate = Cast<ARollableObject>(OtherActor))
+	{
+		if (CanAcceptRollableObject(RollCandidate))
+		{
+			PlaceRollableObject(RollCandidate, nullptr, true);
+			return;
+		}
 	}
 }
 
@@ -87,6 +191,17 @@ void ACarrySlot::OnInteract_Implementation(AActor* Interactor)
 
 	if (UInteractionComponent* InteractionComp = Interactor->FindComponentByClass<UInteractionComponent>())
 	{
+		if (InteractionComp->IsRollingObject())
+		{
+			if (ARollableObject* RollingObj = InteractionComp->GetCurrentRollingObject())
+			{
+				if (CanAcceptRollableObject(RollingObj))
+				{
+					PlaceRollableObject(RollingObj, Interactor, true);
+					return;
+				}
+			}
+		}
 		InteractionComp->PlaceCarriedObjectInSlot(this);
 	}
 }
@@ -99,12 +214,27 @@ bool ACarrySlot::CanInteract_Implementation(AActor* Interactor) const
 	}
 
 	const UInteractionComponent* InteractionComp = Interactor->FindComponentByClass<UInteractionComponent>();
-	if (!InteractionComp || !InteractionComp->IsCarrying())
+	if (!InteractionComp)
 	{
 		return false;
 	}
 
-	return CanAcceptObject(InteractionComp->GetCarriedObject());
+	if (InteractionComp->IsRollingObject())
+	{
+		return CanAcceptRollableObject(InteractionComp->GetCurrentRollingObject());
+	}
+
+	if (InteractionComp->IsCarryingRollableObject())
+	{
+		return CanAcceptRollableObject(InteractionComp->GetCarriedRollableObject());
+	}
+
+	if (InteractionComp->IsCarryingCarryableObject())
+	{
+		return CanAcceptObject(InteractionComp->GetCarriedObject());
+	}
+
+	return false;
 }
 
 FText ACarrySlot::GetInteractPromptText_Implementation() const
@@ -118,7 +248,7 @@ FText ACarrySlot::GetInteractPromptText_Implementation() const
 
 bool ACarrySlot::CanAcceptObject(const ACarryableObject* Object) const
 {
-	if (!Object || IsOccupied())
+	if (!Object || IsOccupied() || Object->GetCurrentSlot() != nullptr)
 	{
 		return false;
 	}
@@ -141,9 +271,50 @@ bool ACarrySlot::CanAcceptObject(const ACarryableObject* Object) const
 	return true;
 }
 
+bool ACarrySlot::CanAcceptRollableObject(const ARollableObject* Object) const
+{
+	if (!Object || IsOccupied() || Object->IsFixed() || Object->GetCurrentSlot() != nullptr)
+	{
+		return false;
+	}
+
+	if (PrerequisiteLowerSlot && !PrerequisiteLowerSlot->IsOccupied())
+	{
+		return false;
+	}
+
+	const FName RollTag = Object->GetItemTag();
+	if (!RequiredItemTag.IsNone())
+	{
+		if (!RollTag.IsNone())
+		{
+			if (RollTag != RequiredItemTag)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			// Allow untagged snowballs (e.g. default BP_Snowball) into Snowball slots in order,
+			// but block them from entering Hat or Nose decoration slots.
+			if (!RequiredItemTag.ToString().Contains(TEXT("Snowball")))
+			{
+				return false;
+			}
+		}
+	}
+
+	if (!EvaluateStoryCondition(PlaceCondition))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 bool ACarrySlot::CanRemoveItem() const
 {
-	if (!bAllowRemovingPlacedItem || !PlacedObject.IsValid())
+	if (!bAllowRemovingPlacedItem || (!PlacedObject.IsValid() && !PlacedRollableObject.IsValid()))
 	{
 		return false;
 	}
@@ -180,6 +351,31 @@ bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApp
 	ReceiveOnItemPlaced(Object, Placer);
 	OnItemPlaced.Broadcast(this, Object, Placer);
 
+	return true;
+}
+
+bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bool bApplyStoryEffect)
+{
+	if (!CanAcceptRollableObject(Object))
+	{
+		return false;
+	}
+
+	PlacedRollableObject = Object;
+	Object->NotifyPlacedInSlot(this, Placer);
+
+	if (InteractableComponent)
+	{
+		InteractableComponent->SetPromptFocused(false);
+		InteractableComponent->SetPromptVisible(false);
+	}
+
+	if (bApplyStoryEffect)
+	{
+		ApplyStoryEffect(OnPlacedEffect);
+	}
+
+	OnRollablePlaced.Broadcast(this, Object, Placer);
 	return true;
 }
 

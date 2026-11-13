@@ -19,6 +19,7 @@ ACarryableObject::ACarryableObject()
 	SetRootComponent(MeshComponent);
 	MeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 	MeshComponent->SetMobility(EComponentMobility::Movable);
+	MeshComponent->SetGenerateOverlapEvents(true);
 
 	InteractableComponent = CreateDefaultSubobject<UInteractableComponent>(TEXT("InteractableComponent"));
 	InteractableComponent->SetupAttachment(MeshComponent);
@@ -215,18 +216,42 @@ void ACarryableObject::DropAtLocation(const FVector& DropLocation, const FRotato
 
 	if (MeshComponent)
 	{
-		const ECollisionEnabled::Type RestoredCollision =
-			(SavedCollisionEnabled != ECollisionEnabled::NoCollision)
-				? SavedCollisionEnabled
-				: ECollisionEnabled::QueryAndPhysics;
+		const bool bSimulate = bSimulatePhysicsWhenDropped || bSavedSimulatePhysics;
 
-		MeshComponent->SetCollisionEnabled(RestoredCollision);
-		MeshComponent->SetSimulatePhysics(bSavedSimulatePhysics);
+		MeshComponent->SetMobility(EComponentMobility::Movable);
+		MeshComponent->SetCollisionProfileName(bSimulate ? UCollisionProfile::PhysicsActor_ProfileName : UCollisionProfile::BlockAllDynamic_ProfileName);
+		MeshComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		MeshComponent->SetGenerateOverlapEvents(true);
+		MeshComponent->SetSimulatePhysics(bSimulate);
+		MeshComponent->SetEnableGravity(bSimulate);
+
+		if (bSimulate)
+		{
+			MeshComponent->WakeRigidBody();
+		}
 	}
 
 	ApplyStoryEffect(OnDroppedEffect);
 	ReceiveOnDropped(FormerCarrier);
 	OnDropped.Broadcast(this, FormerCarrier);
+
+	// Immediate slot check for gentle place-downs (dropping directly into/above a slot)
+	if (MeshComponent)
+	{
+		TArray<AActor*> OverlappingSlots;
+		GetOverlappingActors(OverlappingSlots, ACarrySlot::StaticClass());
+		for (AActor* SlotActor : OverlappingSlots)
+		{
+			if (ACarrySlot* Slot = Cast<ACarrySlot>(SlotActor))
+			{
+				if (Slot->CanAcceptObject(this))
+				{
+					Slot->PlaceObject(this, FormerCarrier, true);
+					break;
+				}
+			}
+		}
+	}
 }
 
 void ACarryableObject::NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer)
@@ -250,6 +275,8 @@ void ACarryableObject::NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer)
 		// Disable physics simulation so it stays locked to the slot, but keep query collision
 		// enabled so UInteractionComponent::UpdateNearbyInteractables can detect it if it can be picked up again.
 		MeshComponent->SetSimulatePhysics(false);
+		MeshComponent->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		MeshComponent->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 		const ECollisionEnabled::Type SlotCollision =
 			(SavedCollisionEnabled != ECollisionEnabled::NoCollision)
 				? SavedCollisionEnabled

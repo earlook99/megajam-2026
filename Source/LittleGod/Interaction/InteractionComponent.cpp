@@ -528,6 +528,25 @@ bool UInteractionComponent::PickUpObject(ACarryableObject* ObjectToCarry)
 	return true;
 }
 
+bool UInteractionComponent::PickUpRollableObject(ARollableObject* ObjectToCarry)
+{
+	if (IsCarrying() || !ObjectToCarry)
+	{
+		return false;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner || !ObjectToCarry->PickUp(Owner))
+	{
+		return false;
+	}
+
+	CarriedRollableObject = ObjectToCarry;
+	UpdateNearbyInteractables();
+	BroadcastMinorMagicAction(EMinorMagicAction::PickUp, true);
+	return true;
+}
+
 bool UInteractionComponent::PlaceCarriedObjectInSlot(ACarrySlot* TargetSlot)
 {
 	if (!IsCarrying() || !TargetSlot)
@@ -535,8 +554,21 @@ bool UInteractionComponent::PlaceCarriedObjectInSlot(ACarrySlot* TargetSlot)
 		return false;
 	}
 
+	if (ARollableObject* RollableToPlace = CarriedRollableObject.Get())
+	{
+		if (!TargetSlot->PlaceRollableObject(RollableToPlace, GetOwner(), true))
+		{
+			return false;
+		}
+
+		CarriedRollableObject.Reset();
+		UpdateNearbyInteractables();
+		BroadcastMinorMagicAction(EMinorMagicAction::PutDown, true);
+		return true;
+	}
+
 	ACarryableObject* ObjectToPlace = CarriedObject.Get();
-	if (!TargetSlot->PlaceObject(ObjectToPlace, GetOwner(), true))
+	if (!ObjectToPlace || !TargetSlot->PlaceObject(ObjectToPlace, GetOwner(), true))
 	{
 		return false;
 	}
@@ -556,8 +588,43 @@ bool UInteractionComponent::DropCarriedObject()
 
 	AActor* Owner = GetOwner();
 	UWorld* World = GetWorld();
+	if (!Owner || !World)
+	{
+		return false;
+	}
+
+	if (ARollableObject* RollableToDrop = CarriedRollableObject.Get())
+	{
+		const FVector OwnerLocation = Owner->GetActorLocation();
+		FVector OwnerForward = Owner->GetActorForwardVector().GetSafeNormal2D();
+		if (OwnerForward.IsNearlyZero())
+		{
+			OwnerForward = FVector::ForwardVector;
+		}
+
+		FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(CarryDropTrace), false, Owner);
+		TraceParams.AddIgnoredActor(RollableToDrop);
+
+		FVector DesiredXY = OwnerLocation + OwnerForward * DropForwardDistance;
+		FHitResult ForwardHit;
+		if (World->LineTraceSingleByChannel(ForwardHit, OwnerLocation, DesiredXY, ECC_Visibility, TraceParams))
+		{
+			const float SafeDist = FMath::Max(0.0f, ForwardHit.Distance - 25.0f);
+			DesiredXY = OwnerLocation + OwnerForward * SafeDist;
+		}
+
+		const FVector FinalDropLocation = RollableToDrop->GetActorLocation();
+		const FRotator DropRotation(0.0f, Owner->GetActorRotation().Yaw, 0.0f);
+
+		CarriedRollableObject.Reset();
+		RollableToDrop->Drop(FinalDropLocation, DropRotation);
+		UpdateNearbyInteractables();
+		BroadcastMinorMagicAction(EMinorMagicAction::PutDown, true);
+		return true;
+	}
+
 	ACarryableObject* ObjectToDrop = CarriedObject.Get();
-	if (!Owner || !World || !ObjectToDrop)
+	if (!ObjectToDrop)
 	{
 		return false;
 	}
@@ -593,7 +660,11 @@ bool UInteractionComponent::DropCarriedObject()
 
 	FVector FinalDropLocation = DesiredXY;
 	FHitResult FloorHit;
-	if (World->LineTraceSingleByChannel(FloorHit, DownTraceStart, DownTraceEnd, ECC_Visibility, TraceParams))
+	if (ObjectToDrop->ShouldDropFromCarrierHoldLocation())
+	{
+		FinalDropLocation = ObjectToDrop->GetActorLocation();
+	}
+	else if (World->LineTraceSingleByChannel(FloorHit, DownTraceStart, DownTraceEnd, ECC_Visibility, TraceParams))
 	{
 		FinalDropLocation = FloorHit.ImpactPoint + FVector(0.0f, 0.0f, BottomOffset);
 	}
