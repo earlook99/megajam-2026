@@ -122,6 +122,32 @@ void ALittleGodCharacter::DoMove(float Right, float Forward)
 		// get right vector 
 		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 
+		const bool bIsRolling = InteractionComponent && InteractionComponent->IsRollingObject();
+		if (bIsRolling && Forward < -KINDA_SMALL_NUMBER)
+		{
+			// When backing up while rolling, do not turn 180 degrees around; back up slowly while keeping the stone in front
+			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+			{
+				MoveComp->bOrientRotationToMovement = false;
+			}
+
+			const FVector FacingForward = GetActorForwardVector().GetSafeNormal2D();
+			const FVector FacingRight = GetActorRightVector().GetSafeNormal2D();
+			constexpr float BackwardSpeedScale = 0.55f;
+
+			AddMovementInput(FacingForward, Forward * BackwardSpeedScale);
+			AddMovementInput(FacingRight, Right * BackwardSpeedScale);
+			return;
+		}
+
+		if (bIsRolling)
+		{
+			if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+			{
+				MoveComp->bOrientRotationToMovement = true;
+			}
+		}
+
 		// add movement 
 		AddMovementInput(ForwardDirection, Forward);
 		AddMovementInput(RightDirection, Right);

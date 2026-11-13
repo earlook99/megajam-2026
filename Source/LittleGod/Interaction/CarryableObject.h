@@ -67,6 +67,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry")
 	bool bCanPickUpAfterPlaced = true;
 
+	/**
+	 * If true, disables wall collision checks while carried so the object can pass through walls freely.
+	 * If false, UInteractionComponent blocks the carrier from pushing this object into non-walkable walls.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry")
+	bool bDisableCollisionWhileCarried = false;
+
 	/** Optional story flag effect applied via UStoryStateSubsystem::ApplyEffect when picked up. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Story")
 	FString OnPickedUpEffect;
@@ -159,6 +166,10 @@ public:
 	/** Returns whether this object is allowed to be picked up again once placed in a slot. */
 	UFUNCTION(BlueprintPure, Category = "Carry")
 	bool CanPickUpAfterPlaced() const { return bCanPickUpAfterPlaced; }
+
+	/** Returns true if wall collision checks are disabled while this object is carried. */
+	UFUNCTION(BlueprintPure, Category = "Carry")
+	bool IsCollisionDisabledWhileCarried() const { return bDisableCollisionWhileCarried; }
 
 	/** Returns the static mesh component. */
 	UFUNCTION(BlueprintPure, Category = "Carry")

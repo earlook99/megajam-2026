@@ -51,7 +51,7 @@ public:
 	FOnRollEndedSignature OnRollEnded;
 
 protected:
-	/** Root scene component. */
+	/** Root scene component (kept as root to preserve existing Blueprint component hierarchies). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SceneRoot;
 
@@ -82,6 +82,42 @@ protected:
 	/** Maximum downward trace distance to detect ground and snap to slopes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "20.0"))
 	float GroundTraceDistance = 150.0f;
+
+	/** Maximum upward height change (cm) allowed in a single step before rolling stops automatically. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "10.0"))
+	float MaxStepUpHeight = 45.0f;
+
+	/** Maximum downward drop height (cm) before rolling mode terminates and the object falls by gravity. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "10.0"))
+	float MaxDropHeight = 40.0f;
+
+	/** Downward gravity acceleration (cm/s^2) when the object falls after rolling ends over a ledge. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "100.0"))
+	float GravityAcceleration = 980.0f;
+
+	/** Ground friction deceleration (cm/s^2) applied to remaining rolling velocity after release. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "10.0"))
+	float ReleaseFrictionDeceleration = 320.0f;
+
+	/** Responsiveness of velocity tracking toward the hold point in front of the roller. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "1.0"))
+	float HoldFollowStiffness = 14.0f;
+
+	/** Multiplier for slope gravity while rolling (uphill resists, downhill accelerates). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "0.0"))
+	float SlopeGravityMultiplier = 0.65f;
+
+	/** Maximum horizontal distance (cm) the object can lag behind the target hold position before rolling is automatically cancelled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "30.0"))
+	float MaxDetachDistance = 145.0f;
+
+	/** Maximum vertical height difference (cm) between roller bottom and object bottom before rolling is automatically cancelled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "30.0"))
+	float MaxVerticalReachDiff = 85.0f;
+
+	/** If true, releasing via Interact (E) stops momentum immediately, while detachments (ledges, obstacles) preserve momentum. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement")
+	bool bStopMomentumOnIntentionalRelease = true;
 
 	// --- Inertia Settings applied to Roller's CharacterMovementComponent ---
 
@@ -117,11 +153,29 @@ protected:
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
 	bool bIsRolling = false;
 
+	/** Whether this object is currently falling under gravity after rolling stopped. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
+	bool bIsFalling = false;
+
+	/** Current vertical velocity (cm/s) while falling. */
+	float FallVelocityZ = 0.0f;
+
+	/** Horizontal velocity (cm/s) preserved when rolling stops or the object drops off a ledge. */
+	FVector ReleaseVelocity = FVector::ZeroVector;
+
+	/** Last recorded forward direction of the roller for visual cylinder rotation after release. */
+	FVector LastRollerForwardAxis = FVector::ForwardVector;
+
+	/** Last recorded right axis of the roller for visual cylinder rotation after release. */
+	FVector LastRollerRightAxis = FVector::RightVector;
+
 	// Saved movement settings of the roller
 	float SavedMaxWalkSpeed = 0.0f;
 	float SavedMaxAcceleration = 0.0f;
 	FRotator SavedRotationRate = FRotator::ZeroRotator;
 	float SavedBrakingDeceleration = 0.0f;
+	bool bSavedOrientRotationToMovement = true;
+	ECollisionResponse SavedPawnCollisionResponse = ECR_Block;
 
 	/** Previous actor location used to calculate delta movement for rolling rotation. */
 	FVector LastLocation = FVector::ZeroVector;
@@ -138,14 +192,20 @@ protected:
 	/** Updates actor transform to stay in front of roller and calculates mesh visual roll rotation. */
 	void UpdateRollingPosition(float DeltaTime);
 
+	/** Updates vertical falling movement under gravity until landing on a floor. */
+	void UpdateFalling(float DeltaTime);
+
+	/** Checks if the object needs to fall to the ground below and starts falling if needed. */
+	void CheckAndStartFalling();
+
 public:
 	/** Starts rolling this object with the given roller actor. */
 	UFUNCTION(BlueprintCallable, Category = "Rolling")
 	bool StartRolling(AActor* Roller);
 
-	/** Stops rolling this object and releases it. */
+	/** Stops rolling this object and releases it. If bIntentionalRelease is true, momentum is stopped when bStopMomentumOnIntentionalRelease is enabled. */
 	UFUNCTION(BlueprintCallable, Category = "Rolling")
-	bool StopRolling();
+	bool StopRolling(bool bIntentionalRelease = false);
 
 	/** Returns true if this object is currently being rolled. */
 	UFUNCTION(BlueprintPure, Category = "Rolling")
