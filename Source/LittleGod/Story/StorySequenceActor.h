@@ -57,6 +57,18 @@ public:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Story Sequence")
 	TArray<TObjectPtr<AActor>> ActorsToHide;
 
+	/** Text shown centered on screen while the sequence plays, e.g. a storybook sentence over a black opening. Empty = no caption. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Caption", meta = (MultiLine = true))
+	FText Caption;
+
+	/** Seconds after the sequence starts when the caption fades in. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Caption", meta = (ClampMin = "0.0"))
+	float CaptionStartSeconds = 0.5f;
+
+	/** Seconds after the sequence starts when the caption fades out. At or below the start time = it stays until the sequence releases gameplay. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Caption", meta = (ClampMin = "0.0"))
+	float CaptionEndSeconds = 0.0f;
+
 	UPROPERTY(BlueprintAssignable, Category = "Story Sequence")
 	FOnStorySequenceActorEvent OnSequenceStarted;
 

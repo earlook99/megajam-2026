@@ -1,5 +1,6 @@
 #include "StorySequenceSubsystem.h"
 #include "StorySequenceActor.h"
+#include "StoryCaptionWidget.h"
 #include "DialogueSubsystem.h"
 #include "LittleGod.h"
 #include "Engine/World.h"
@@ -10,6 +11,13 @@
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
 #include "TimerManager.h"
+
+namespace
+{
+	// On the player screen, above the HUD (0) and below the pause menu (5).
+	constexpr int32 CaptionZOrder = 3;
+	constexpr float CaptionFadeSeconds = 0.6f;
+}
 
 bool UStorySequenceSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -251,8 +259,79 @@ void UStorySequenceSubsystem::Start(AStorySequenceActor* Actor)
 		}
 	}
 
+	// Before Play, which can finish and release a zero-length sequence on the spot.
+	StartCaption(Actor);
+
 	Actor->NotifySequenceStarted();
 	Player->Play();
+}
+
+void UStorySequenceSubsystem::StartCaption(const AStorySequenceActor* Actor)
+{
+	ClearCaption();
+
+	UWorld* World = GetWorld();
+	if (!World || Actor->Caption.IsEmpty())
+	{
+		return;
+	}
+
+	APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0);
+	CaptionWidget = PC ? CreateWidget<UStoryCaptionWidget>(PC, UStoryCaptionWidget::StaticClass()) : nullptr;
+	if (!CaptionWidget)
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("%s: could not create the caption widget (%s)."), *Actor->GetName(), PC ? TEXT("widget creation failed") : TEXT("no player controller"));
+		return;
+	}
+
+	CaptionWidget->SetCaption(Actor->Caption);
+	CaptionWidget->AddToPlayerScreen(CaptionZOrder);
+
+	FTimerManager& Timers = World->GetTimerManager();
+	if (Actor->CaptionStartSeconds > 0.0f)
+	{
+		Timers.SetTimer(CaptionShowTimer, this, &UStorySequenceSubsystem::ShowCaption, Actor->CaptionStartSeconds, false);
+	}
+	else
+	{
+		ShowCaption();
+	}
+
+	if (Actor->CaptionEndSeconds > Actor->CaptionStartSeconds)
+	{
+		Timers.SetTimer(CaptionHideTimer, this, &UStorySequenceSubsystem::HideCaption, Actor->CaptionEndSeconds, false);
+	}
+}
+
+void UStorySequenceSubsystem::ShowCaption()
+{
+	if (CaptionWidget)
+	{
+		CaptionWidget->SetCaptionVisible(true, CaptionFadeSeconds);
+	}
+}
+
+void UStorySequenceSubsystem::HideCaption()
+{
+	if (CaptionWidget)
+	{
+		CaptionWidget->SetCaptionVisible(false, CaptionFadeSeconds);
+	}
+}
+
+void UStorySequenceSubsystem::ClearCaption()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(CaptionShowTimer);
+		World->GetTimerManager().ClearTimer(CaptionHideTimer);
+	}
+
+	if (CaptionWidget)
+	{
+		CaptionWidget->RemoveFromParent();
+		CaptionWidget = nullptr;
+	}
 }
 
 void UStorySequenceSubsystem::DisablePlayerInput()
@@ -341,6 +420,8 @@ void UStorySequenceSubsystem::Release()
 	bHeld = false;
 	HiddenActors.Reset();
 
+	ClearCaption();
+
 	if (Player)
 	{
 		Player->OnFinished.RemoveDynamic(this, &UStorySequenceSubsystem::HandlePlayerFinished);
@@ -401,6 +482,8 @@ void UStorySequenceSubsystem::Abandon()
 	WeakPC.Reset();
 	WeakPawn.Reset();
 	HiddenActors.Reset();
+	// The engine removes screen widgets with the world, and the caption timers check this pointer.
+	CaptionWidget = nullptr;
 }
 
 bool UStorySequenceSubsystem::IsWorldTearingDown() const

@@ -8,6 +8,7 @@
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
 class UDialogueSubsystem;
+class UStoryCaptionWidget;
 class APawn;
 class APlayerController;
 
@@ -86,6 +87,11 @@ private:
 	bool IsWorldTearingDown() const;
 	void DisablePlayerInput();
 
+	void StartCaption(const AStorySequenceActor* Actor);
+	void ShowCaption();
+	void HideCaption();
+	void ClearCaption();
+
 	TArray<TWeakObjectPtr<AStorySequenceActor>> Queue;
 
 	UPROPERTY()
@@ -106,6 +112,12 @@ private:
 	TWeakObjectPtr<APlayerController> WeakPC;
 	TWeakObjectPtr<APawn> WeakPawn;
 	TArray<FHiddenActor> HiddenActors;
+
+	/** The active sequence's caption; removed when the sequence releases gameplay. */
+	UPROPERTY()
+	TObjectPtr<UStoryCaptionWidget> CaptionWidget;
+	FTimerHandle CaptionShowTimer;
+	FTimerHandle CaptionHideTimer;
 
 	TWeakObjectPtr<UDialogueSubsystem> BoundDialogue;
 };
