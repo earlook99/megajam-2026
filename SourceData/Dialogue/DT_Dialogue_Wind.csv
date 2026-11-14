@@ -1,0 +1,16 @@
+Name,Speaker,Text,Next,Condition,Effect
+Father_Dark_010,Dad,"I can see the harbor lights out there, but I can't let go of the wheel!",Father_Dark_020,,
+Father_Dark_020,Dad,"The compass lamp blew out. Could you bring fire from the cabin stove in a lantern?",Father_Dark_030,,
+Father_Dark_030,Dad,"Watch the gusts, though. Close the wind shield on the compass box so the wind doesn't blow it out again.",,,
+Father_Lit_010,Dad,"The compass is lit! Now I have our bearing through the storm.",Father_Lit_020,,
+Father_Lit_020,Dad,"Once the sail is reefed and the hull leak below deck is plugged, we can finally make for the harbor!",,,
+Father_Clear_010,Dad,"Sail reefed, hold dry, and compass shining bright! Hold tight—we're heading home!",,,
+Mast_Stuck_010,Sailor at the Mast,"The upper pulley's jammed high up on the mast! I can't reef the sail while the gale keeps catching it!",Mast_Stuck_020,,
+Mast_Stuck_020,Sailor at the Mast,"If that hanging bucket up there came unhooked, the next big gust would swing it right into the pulley...",,,
+Mast_Unhooked_010,Sailor at the Mast,"The bucket's loose! Wait for the next strong gust to swing it into the pulley!",,,
+Mast_Done_010,Sailor at the Mast,"That knocked the pulley free! I've got the sail reefed down tight now!",,,
+Hold_Leak_010,Sailor in the Hold,"Water's pouring through this hole in the hull! I can't take my hands off it for a second!",Hold_Leak_020,,
+Hold_Leak_020,Sailor in the Hold,"There's a big cork stopper in the crate on the high side, past where the hatch cover blew off.",Hold_Leak_030,,
+Hold_Leak_030,Sailor in the Hold,"Set it on the floor just outside the light—when the ship tilts my way, it'll roll right to my feet!",,,
+Hold_Done_010,Sailor in the Hold,"The cork's wedged in tight! I'll pump the rest of this water out in no time!",,,
+

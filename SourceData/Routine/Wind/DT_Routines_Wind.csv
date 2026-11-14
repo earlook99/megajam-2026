@@ -1,0 +1,9 @@
+Name,Npc,Condition,Priority,Cycle,Offset
+R_Father_Storm,Father,,0,20,0
+R_Father_CompassLit,Father,Wind_CompassLit,1,20,0
+R_Father_AllClear,Father,"Wind_SailLowered,Wind_CompassLit,Wind_LeakPlugged",2,20,0
+R_Mast_Stuck,SailorMast,!Wind_SailLowered,0,20,0
+R_Mast_Reefed,SailorMast,Wind_SailLowered,1,20,0
+R_Hold_PlugHands,SailorHold,!Wind_LeakPlugged,0,20,0
+R_Hold_PumpWater,SailorHold,Wind_LeakPlugged,1,20,0
+

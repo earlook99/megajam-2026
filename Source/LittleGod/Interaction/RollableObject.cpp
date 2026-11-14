@@ -5,12 +5,16 @@
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/InteractionComponent.h"
 #include "Story/StorySequenceSubsystem.h"
+#include "Suspicion/SuspicionSubsystem.h"
+#include "Wind/WindShipDirector.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
 
 ARollableObject::ARollableObject()
 {
@@ -53,6 +57,14 @@ void ARollableObject::UpdatePromptText()
 {
 	if (!InteractableComponent)
 	{
+		return;
+	}
+
+	if (bUseShipTiltRolling)
+	{
+		InteractableComponent->SetPromptText(bStoppedAtHighWall
+			? FText::FromString(TEXT("Try Rolling Cork Again"))
+			: FText::FromString(TEXT("Release Cork")));
 		return;
 	}
 
@@ -208,6 +220,11 @@ void ARollableObject::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (ItemTag == FName("Cork"))
+	{
+		bUseShipTiltRolling = true;
+	}
+
 	UpdatePromptText();
 
 	if (InteractableComponent)
@@ -224,7 +241,7 @@ void ARollableObject::BeginPlay()
 			CollisionComponent->SetSphereRadius(RollingRadius);
 		}
 
-		if (!bIsFixed)
+		if (!bIsFixed && !bUseShipTiltRolling)
 		{
 			SetSimulatePhysicsState(true);
 			SetActorTickEnabled(true);
@@ -232,7 +249,11 @@ void ARollableObject::BeginPlay()
 		else
 		{
 			SetSimulatePhysicsState(false);
-			SetActorTickEnabled(false);
+			if (CollisionComponent)
+			{
+				CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			}
+			SetActorTickEnabled(bUseShipTiltRolling && !bIsFixed);
 		}
 	}
 
@@ -396,6 +417,10 @@ void ARollableObject::Tick(float DeltaTime)
 	{
 		UpdateRollingPosition(DeltaTime);
 	}
+	else if (bUseShipTiltRolling && !bIsFixed && !bIsCarried)
+	{
+		UpdateShipTiltRolling(DeltaTime);
+	}
 	else if (!bIsFixed && CollisionComponent && CollisionComponent->IsSimulatingPhysics())
 	{
 		const FVector PhysLoc = CollisionComponent->GetComponentLocation();
@@ -411,6 +436,145 @@ void ARollableObject::Tick(float DeltaTime)
 		InteractableComponent->SetWorldLocationAndRotation(
 			GetActorLocation() + FVector(0.0f, 0.0f, RollingRadius + 25.0f),
 			FRotator::ZeroRotator);
+	}
+}
+
+void ARollableObject::UpdateShipTiltRolling(float DeltaTime)
+{
+	if (!bHasBeenDroppedForTiltRoll || bStoppedAtHighWall || bPhysicsPausedForStory || DeltaTime <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	AWindShipDirector* Director = Cast<AWindShipDirector>(UGameplayStatics::GetActorOfClass(this, AWindShipDirector::StaticClass()));
+	if (!Director)
+	{
+		return;
+	}
+
+	float RollDegrees = 0.0f;
+	float PitchDegrees = 0.0f;
+	Director->GetCurrentRollPitch(RollDegrees, PitchDegrees);
+
+	if (CommittedTiltDirection == 0)
+	{
+		if (RollDegrees >= ShipTiltAngleThreshold)
+		{
+			CommittedTiltDirection = 1;
+		}
+		else if (RollDegrees <= -ShipTiltAngleThreshold)
+		{
+			CommittedTiltDirection = -1;
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	const FVector AxisDir = ShipTiltRollAxis.GetSafeNormal2D();
+	if (AxisDir.IsNearlyZero())
+	{
+		return;
+	}
+
+	const FVector MoveDir = AxisDir * static_cast<float>(CommittedTiltDirection);
+	CurrentTiltRollSpeed = FMath::Min(ShipTiltMaxSpeed, CurrentTiltRollSpeed + ShipTiltAcceleration * DeltaTime);
+
+	const FVector CurrentLocation = GetActorLocation();
+	const FVector StepDelta = MoveDir * (CurrentTiltRollSpeed * DeltaTime);
+	FVector TargetLocation = CurrentLocation + StepDelta;
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CorkTiltRollSweep), false, this);
+	const float SweepRadius = FMath::Max(8.0f, RollingRadius * 0.85f);
+	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(SweepRadius);
+
+	// Snap to floor
+	FHitResult FloorHit;
+	if (World->LineTraceSingleByChannel(
+		FloorHit,
+		TargetLocation + FVector(0.0f, 0.0f, RollingRadius + 40.0f),
+		TargetLocation - FVector(0.0f, 0.0f, RollingRadius + GroundTraceDistance),
+		ECC_WorldStatic,
+		QueryParams))
+	{
+		TargetLocation.Z = FloorHit.ImpactPoint.Z + RollingRadius;
+	}
+
+	bool bHitWall = false;
+	if (CommittedTiltDirection < 0 && TargetLocation.Y <= -290.0f)
+	{
+		TargetLocation.Y = -290.0f;
+		bHitWall = true;
+	}
+	else if (CommittedTiltDirection < 0 || TargetLocation.Y >= 530.0f)
+	{
+		FHitResult WallHit;
+		const float LiftZ = FMath::Max(16.0f, RollingRadius * 0.45f);
+		if (World->SweepSingleByChannel(
+			WallHit,
+			CurrentLocation + FVector(0.0f, 0.0f, LiftZ),
+			TargetLocation + FVector(0.0f, 0.0f, LiftZ),
+			FQuat::Identity,
+			ECC_WorldStatic,
+			SphereShape,
+			QueryParams))
+		{
+			const float FloorZ = TargetLocation.Z - RollingRadius;
+			if (WallHit.bBlockingHit && WallHit.ImpactNormal.Z < 0.7f && WallHit.ImpactPoint.Z > FloorZ + 18.0f)
+			{
+				TargetLocation.X = WallHit.Location.X;
+				TargetLocation.Y = WallHit.Location.Y;
+				bHitWall = true;
+			}
+		}
+	}
+
+	SetActorLocation(TargetLocation, false, nullptr, ETeleportType::None);
+
+	const FVector NewLocation = GetActorLocation();
+	const float DistanceMoved = FVector::Dist2D(NewLocation, CurrentLocation);
+	LastLocation = NewLocation;
+
+	if (DistanceMoved > KINDA_SMALL_NUMBER && RollingRadius > 1.0f && MeshComponent)
+	{
+		const float AngleDeg = (DistanceMoved / RollingRadius) * (180.0f / UE_PI);
+		const FVector RotationAxis = FVector::CrossProduct(FVector::UpVector, MoveDir).GetSafeNormal();
+		if (!RotationAxis.IsNearlyZero())
+		{
+			const FQuat DeltaQuat(RotationAxis, FMath::DegreesToRadians(AngleDeg));
+			MeshComponent->AddWorldRotation(DeltaQuat);
+		}
+	}
+
+	// Check if overlapping or within snap distance of any matching CarrySlot (e.g., Hull Leak Hole)
+	for (TActorIterator<ACarrySlot> It(World); It; ++It)
+	{
+		ACarrySlot* Slot = *It;
+		if (Slot && Slot->CanAcceptRollableObject(this))
+		{
+			if (FVector::Dist2D(NewLocation, Slot->GetActorLocation()) <= 155.0f)
+			{
+				CurrentTiltRollSpeed = 0.0f;
+				CommittedTiltDirection = 0;
+				Slot->PlaceRollableObject(this, nullptr, true);
+				return;
+			}
+		}
+	}
+
+	if (bHitWall)
+	{
+		CurrentTiltRollSpeed = 0.0f;
+		bStoppedAtHighWall = true;
+		CommittedTiltDirection = 0;
+		UpdatePromptText();
 	}
 }
 
@@ -444,6 +608,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	}
 
 	const FVector CurrentLocation = GetActorLocation();
+	const float CurrentBottomZ = CurrentLocation.Z - RollingRadius;
 	FVector RollerForward = Roller->GetActorForwardVector().GetSafeNormal2D();
 	if (RollerForward.IsNearlyZero())
 	{
@@ -466,6 +631,41 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	const float ExtraRadius = FMath::Max(0.0f, RollingRadius - ProbeRadius);
 	const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(ProbeRadius);
 
+	// Helper lambda to verify whether a blocking hit is a true tall wall rather than a low floor edge/slope lip
+	auto IsTrueBlockingWall = [&](const FHitResult& Hit) -> bool
+	{
+		if (!Hit.bBlockingHit || Hit.ImpactNormal.Z >= WalkableFloorZ)
+		{
+			return false;
+		}
+		// If the contact point is near the bottom of the ball (e.g. a ledge corner or ramp seam),
+		// verify whether there is actually a tall wall above step-up height.
+		if (Hit.ImpactPoint.Z <= CurrentBottomZ + MaxStepUpHeight)
+		{
+			FVector IntoSurface = -Hit.ImpactNormal.GetSafeNormal2D();
+			if (IntoSurface.IsNearlyZero())
+			{
+				IntoSurface = RollerForward;
+			}
+			const FVector HighCheckPos = Hit.ImpactPoint + IntoSurface * 8.0f + FVector(0.0f, 0.0f, MaxStepUpHeight + 15.0f);
+			FHitResult HighWallHit;
+			if (!World->LineTraceSingleByChannel(
+				HighWallHit,
+				FVector(CurrentLocation.X, CurrentLocation.Y, HighCheckPos.Z),
+				HighCheckPos,
+				ECC_WorldStatic,
+				QueryParams))
+			{
+				return false;
+			}
+			if (HighWallHit.ImpactNormal.Z >= WalkableFloorZ)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
 	// 1. When pushing forward/turning into a wall, prevent the roller from walking through the stone into the wall.
 	//    When backing up (S key), skip pushing the roller so the player can freely back out of dead-end corners.
 	if (RollerChar && MoveComp && !bIsBackingUp)
@@ -475,7 +675,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 			const FVector CurRollerLoc = RollerChar->GetActorLocation();
 			const FVector PreviewXY = CurRollerLoc + RollerForward * EffectiveHoldDistance;
 
-			float SweepZ = FMath::Max(CurRollerLoc.Z, CurrentLocation.Z + 10.0f);
+			float SweepZ = FMath::Max(CurRollerLoc.Z, CurrentLocation.Z + 15.0f);
 			FHitResult SlopeFloorHit;
 			if (World->LineTraceSingleByChannel(
 				SlopeFloorHit,
@@ -486,7 +686,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 			{
 				if (SlopeFloorHit.ImpactNormal.Z >= WalkableFloorZ)
 				{
-					SweepZ = FMath::Max(SweepZ, SlopeFloorHit.ImpactPoint.Z + ProbeRadius + 10.0f);
+					SweepZ = FMath::Max(SweepZ, SlopeFloorHit.ImpactPoint.Z + ProbeRadius + 15.0f);
 				}
 			}
 
@@ -516,7 +716,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 					QueryParams
 				);
 
-				if (!bHit || !WallHit.bBlockingHit || WallHit.ImpactNormal.Z >= WalkableFloorZ)
+				if (!bHit || !IsTrueBlockingWall(WallHit))
 				{
 					continue;
 				}
@@ -591,21 +791,29 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	const FVector StepDelta2D(ReleaseVelocity.X * DeltaTime, ReleaseVelocity.Y * DeltaTime, 0.0f);
 	const FVector CandidateXY = CurrentLocation + StepDelta2D;
 
-	const float SweepRadius = FMath::Max(10.0f, RollingRadius * 0.85f);
+	const float SweepRadius = FMath::Max(10.0f, RollingRadius * 0.8f);
 	const FCollisionShape SphereShape = FCollisionShape::MakeSphere(SweepRadius);
-	const float SweepLiftZ = FMath::Max(8.0f, RollingRadius * 0.2f);
+	const float SweepLiftZ = FMath::Max(12.0f, RollingRadius * 0.35f);
 
 	// 3. Trace downward at CandidateXY to inspect the floor surface
-	const FVector TraceStart(CandidateXY.X, CandidateXY.Y, CurrentLocation.Z + RollingRadius + MaxStepUpHeight + 30.0f);
-	const FVector TraceEnd(CandidateXY.X, CandidateXY.Y, CurrentLocation.Z - RollingRadius - GroundTraceDistance - 100.0f);
+	auto SampleFloorBallZ = [&](float SampleX, float SampleY, FHitResult& OutGroundHit) -> bool
+	{
+		const FVector Start(SampleX, SampleY, CurrentLocation.Z + RollingRadius + MaxStepUpHeight + 30.0f);
+		const FVector End(SampleX, SampleY, CurrentLocation.Z - RollingRadius - GroundTraceDistance - 100.0f);
+		return World->LineTraceSingleByChannel(OutGroundHit, Start, End, ECC_WorldStatic, QueryParams);
+	};
 
 	FHitResult GroundHit;
-	const bool bHasGround = World->LineTraceSingleByChannel(GroundHit, TraceStart, TraceEnd, ECC_WorldStatic, QueryParams);
-	const float CurrentBottomZ = CurrentLocation.Z - RollingRadius;
+	const bool bHasGround = SampleFloorBallZ(CandidateXY.X, CandidateXY.Y, GroundHit);
+
+	// Compute smooth geometric bottom height on slopes so slope-to-flat transitions do not trigger false ledge drops or Z snaps
+	const float EffectiveNormalZ = bHasGround ? FMath::Clamp(GroundHit.ImpactNormal.Z, 0.7f, 1.0f) : 1.0f;
+	const float ExpectedContactOffset = RollingRadius / EffectiveNormalZ;
+	const float EffectiveDropDistance = bHasGround ? ((CurrentLocation.Z - ExpectedContactOffset) - GroundHit.ImpactPoint.Z) : (MaxDropHeight + 100.0f);
 
 	// If there is no floor or the floor drops beyond MaxDropHeight (pushed over a ledge):
 	// Do not stop at the edge. Push the object forward into the open air and terminate rolling mode so it falls cleanly.
-	if (!bHasGround || (CurrentBottomZ - GroundHit.ImpactPoint.Z > MaxDropHeight))
+	if (!bHasGround || EffectiveDropDistance > MaxDropHeight)
 	{
 		const FVector AirTarget(CandidateXY.X, CandidateXY.Y, CurrentLocation.Z);
 		SetActorLocation(AirTarget, false, nullptr, ETeleportType::None);
@@ -623,14 +831,14 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 		return;
 	}
 
-	// Calculate target ball center height on walkable floor/slope
+	// Calculate target ball center height on walkable floor/slope with smooth interpolation to prevent seam jitter
 	float TargetBallZ = CurrentLocation.Z;
 	if (GroundHit.ImpactNormal.Z >= WalkableFloorZ)
 	{
-		const float CandidateBallZ = GroundHit.ImpactPoint.Z + (RollingRadius / FMath::Max(0.5f, GroundHit.ImpactNormal.Z));
+		const float CandidateBallZ = GroundHit.ImpactPoint.Z + ExpectedContactOffset;
 		if (CandidateBallZ - CurrentLocation.Z <= MaxStepUpHeight)
 		{
-			TargetBallZ = CandidateBallZ;
+			TargetBallZ = FMath::FInterpTo(CurrentLocation.Z, CandidateBallZ, DeltaTime, 30.0f);
 		}
 	}
 
@@ -647,7 +855,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 		SphereShape,
 		QueryParams))
 	{
-		if (WallSweepHit.bBlockingHit && WallSweepHit.ImpactNormal.Z < WalkableFloorZ)
+		if (IsTrueBlockingWall(WallSweepHit))
 		{
 			FVector WallNormal2D = WallSweepHit.ImpactNormal.GetSafeNormal2D();
 			if (WallNormal2D.IsNearlyZero())
@@ -676,7 +884,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 						FQuat::Identity,
 						ECC_WorldStatic,
 						SphereShape,
-						QueryParams))
+						QueryParams) || !IsTrueBlockingWall(SlideHit))
 					{
 						SafeStop += SlideDelta;
 					}
@@ -684,6 +892,18 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 
 				DesiredLocation.X = SafeStop.X;
 				DesiredLocation.Y = SafeStop.Y;
+
+				// Re-sample floor Z at the wall-adjusted XY so slope height stays consistent with actual XY position
+				FHitResult AdjustedGroundHit;
+				if (SampleFloorBallZ(DesiredLocation.X, DesiredLocation.Y, AdjustedGroundHit) && AdjustedGroundHit.ImpactNormal.Z >= WalkableFloorZ)
+				{
+					const float AdjNormalZ = FMath::Clamp(AdjustedGroundHit.ImpactNormal.Z, 0.7f, 1.0f);
+					const float AdjBallZ = AdjustedGroundHit.ImpactPoint.Z + (RollingRadius / AdjNormalZ);
+					if (AdjBallZ - CurrentLocation.Z <= MaxStepUpHeight)
+					{
+						DesiredLocation.Z = FMath::FInterpTo(CurrentLocation.Z, AdjBallZ, DeltaTime, 30.0f);
+					}
+				}
 
 				const float VelIntoWall = FVector::DotProduct(ReleaseVelocity, -WallNormal2D);
 				if (VelIntoWall > 0.0f)
@@ -801,6 +1021,9 @@ bool ARollableObject::PickUp(AActor* Carrier)
 	}
 
 	SetSimulatePhysicsState(false);
+	bStoppedAtHighWall = false;
+	CommittedTiltDirection = 0;
+	CurrentTiltRollSpeed = 0.0f;
 
 	if (CollisionComponent)
 	{
@@ -824,27 +1047,95 @@ void ARollableObject::Drop(const FVector& DropLocation, const FRotator& DropRota
 	AActor* FormerCarrier = CarrierActor.Get();
 
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-	SetActorLocationAndRotation(DropLocation, DropRotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	FVector FinalDropPos = DropLocation;
+	const bool bNearTiltStartZone = bUseShipTiltRolling
+		&& FMath::Abs(DropLocation.X - TiltRollStartLocation.X) <= 220.0f
+		&& DropLocation.Y <= 0.0f;
+
+	if (bNearTiltStartZone)
+	{
+		FinalDropPos.X = TiltRollStartLocation.X;
+		FinalDropPos.Y = FMath::Clamp(DropLocation.Y, -280.0f, -155.0f);
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RollableDropFloorSnap), false, this);
+		if (FormerCarrier)
+		{
+			QueryParams.AddIgnoredActor(FormerCarrier);
+		}
+		FHitResult FloorHit;
+		if (World->LineTraceSingleByChannel(
+			FloorHit,
+			FinalDropPos + FVector(0.0f, 0.0f, RollingRadius + 80.0f),
+			FinalDropPos - FVector(0.0f, 0.0f, RollingRadius + GroundTraceDistance),
+			ECC_WorldStatic,
+			QueryParams))
+		{
+			FinalDropPos.Z = FloorHit.ImpactPoint.Z + RollingRadius;
+		}
+	}
+
+	SetActorLocationAndRotation(FinalDropPos, DropRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	LastLocation = FinalDropPos;
 
 	bIsCarried = false;
 	CarrierActor.Reset();
 
 	if (CollisionComponent)
 	{
-		CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, bUseShipTiltRolling ? ECR_Ignore : ECR_Block);
 		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	}
 
-	SetSimulatePhysicsState(true);
-	if (CollisionComponent)
+	if (bUseShipTiltRolling)
 	{
-		CollisionComponent->WakeRigidBody();
+		SetSimulatePhysicsState(false);
+		if (CollisionComponent)
+		{
+			CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			CollisionComponent->SetGenerateOverlapEvents(true);
+		}
+
+		if (bNearTiltStartZone)
+		{
+			bHasBeenDroppedForTiltRoll = true;
+			bStoppedAtHighWall = false;
+			CurrentTiltRollSpeed = 80.0f;
+			CommittedTiltDirection = 0;
+			if (AWindShipDirector* Director = Cast<AWindShipDirector>(UGameplayStatics::GetActorOfClass(this, AWindShipDirector::StaticClass())))
+			{
+				float RollDegrees = 0.0f;
+				float PitchDegrees = 0.0f;
+				Director->GetCurrentRollPitch(RollDegrees, PitchDegrees);
+				CommittedTiltDirection = (RollDegrees >= 0.0f) ? 1 : -1;
+			}
+			SetActorTickEnabled(true);
+		}
+		else
+		{
+			bHasBeenDroppedForTiltRoll = false;
+			bStoppedAtHighWall = false;
+			CommittedTiltDirection = 0;
+			CurrentTiltRollSpeed = 0.0f;
+			SetActorTickEnabled(false);
+		}
+	}
+	else
+	{
+		SetSimulatePhysicsState(true);
+		if (CollisionComponent)
+		{
+			CollisionComponent->WakeRigidBody();
+		}
 	}
 
 	UpdatePromptText();
 
-	// Immediate slot check for gentle place-downs
-	if (CollisionComponent)
+	// Immediate slot check for gentle place-downs (disabled for ship-tilt rolling corks, which must roll into the slot)
+	if (CollisionComponent && !bUseShipTiltRolling)
 	{
 		TArray<AActor*> OverlappingSlots;
 		CollisionComponent->GetOverlappingActors(OverlappingSlots, ACarrySlot::StaticClass());
@@ -871,6 +1162,71 @@ void ARollableObject::OnInteract_Implementation(AActor* Interactor)
 {
 	if (bIsFixed || !Interactor)
 	{
+		return;
+	}
+
+	// Ship-tilt rolling objects (Cork): release directly at TiltRollStartLocation and roll according to current ship tilt
+	if (bUseShipTiltRolling)
+	{
+		if (bHasBeenDroppedForTiltRoll && !bStoppedAtHighWall)
+		{
+			return;
+		}
+
+		if (UWorld* World = GetWorld())
+		{
+			if (USuspicionSubsystem* Suspicion = World->GetSubsystem<USuspicionSubsystem>())
+			{
+				Suspicion->NotifyMinorMagicInstantAction(Interactor);
+			}
+		}
+
+		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		bIsCarried = false;
+		CarrierActor.Reset();
+		SetSimulatePhysicsState(false);
+
+		FVector StartPos = TiltRollStartLocation;
+		if (UWorld* World = GetWorld())
+		{
+			FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(CorkStartFloorSnap), false, this);
+			FHitResult FloorHit;
+			if (World->LineTraceSingleByChannel(
+				FloorHit,
+				StartPos + FVector(0.0f, 0.0f, RollingRadius + 60.0f),
+				StartPos - FVector(0.0f, 0.0f, RollingRadius + GroundTraceDistance),
+				ECC_WorldStatic,
+				QueryParams))
+			{
+				StartPos.Z = FloorHit.ImpactPoint.Z + RollingRadius;
+			}
+		}
+
+		SetActorLocationAndRotation(StartPos, FRotator(0.0f, GetActorRotation().Yaw, 0.0f), false, nullptr, ETeleportType::TeleportPhysics);
+		LastLocation = StartPos;
+
+		if (CollisionComponent)
+		{
+			CollisionComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+			CollisionComponent->SetGenerateOverlapEvents(true);
+		}
+
+		bHasBeenDroppedForTiltRoll = true;
+		bStoppedAtHighWall = false;
+		CurrentTiltRollSpeed = 80.0f;
+
+		CommittedTiltDirection = 0;
+		if (AWindShipDirector* Director = Cast<AWindShipDirector>(UGameplayStatics::GetActorOfClass(this, AWindShipDirector::StaticClass())))
+		{
+			float RollDegrees = 0.0f;
+			float PitchDegrees = 0.0f;
+			Director->GetCurrentRollPitch(RollDegrees, PitchDegrees);
+			CommittedTiltDirection = (RollDegrees >= 0.0f) ? 1 : -1;
+		}
+
+		SetActorTickEnabled(true);
+		UpdatePromptText();
 		return;
 	}
 
@@ -919,6 +1275,12 @@ bool ARollableObject::CanInteract_Implementation(AActor* Interactor) const
 		return false;
 	}
 
+	if (bUseShipTiltRolling)
+	{
+		// Can interact when sitting in the crate OR when rolled back after a wrong-direction attempt
+		return !bHasBeenDroppedForTiltRoll || bStoppedAtHighWall;
+	}
+
 	if (bHeavyRollMode)
 	{
 		if (!bIsRolling)
@@ -940,6 +1302,13 @@ bool ARollableObject::CanInteract_Implementation(AActor* Interactor) const
 
 FText ARollableObject::GetInteractPromptText_Implementation() const
 {
+	if (bUseShipTiltRolling)
+	{
+		return bStoppedAtHighWall
+			? FText::FromString(TEXT("Try Rolling Cork Again"))
+			: FText::FromString(TEXT("Release Cork"));
+	}
+
 	if (bHeavyRollMode)
 	{
 		return bIsRolling ? StopRollPromptText : RollPromptText;

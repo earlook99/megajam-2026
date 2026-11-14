@@ -278,6 +278,11 @@ bool ACarrySlot::CanAcceptRollableObject(const ARollableObject* Object) const
 		return false;
 	}
 
+	if (Object->GetItemTag() == FName("Cork") && Object->IsCarried())
+	{
+		return false;
+	}
+
 	if (PrerequisiteLowerSlot && !PrerequisiteLowerSlot->IsOccupied())
 	{
 		return false;

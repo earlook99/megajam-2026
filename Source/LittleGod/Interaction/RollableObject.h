@@ -174,6 +174,48 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Attachment")
 	FRotator HoldRotation = FRotator::ZeroRotator;
 
+	// --- Ship Tilt Driven Rolling (Wind Chapter Cork) ---
+
+	/** If true, this object rolls along ShipTiltRollAxis according to AWindShipDirector's tilt after being dropped by the player. Auto-enabled when ItemTag == "Cork". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|ShipTilt")
+	bool bUseShipTiltRolling = false;
+
+	/** World-space lateral axis along which positive ship roll (+RollDegrees) drives this object. Positive = toward sailor/leak side (+Y), Negative = toward high-side wall (-Y). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|ShipTilt")
+	FVector ShipTiltRollAxis = FVector(0.0f, 1.0f, 0.0f);
+
+	/** Minimum ship roll angle in degrees required to trigger tilt rolling. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|ShipTilt", meta = (ClampMin = "0.1"))
+	float ShipTiltAngleThreshold = 0.6f;
+
+	/** Acceleration in cm/s^2 when rolling by ship tilt. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|ShipTilt", meta = (ClampMin = "50.0"))
+	float ShipTiltAcceleration = 600.0f;
+
+	/** Maximum rolling speed in cm/s when driven by ship tilt. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|ShipTilt", meta = (ClampMin = "50.0"))
+	float ShipTiltMaxSpeed = 420.0f;
+
+	/** World-space start location where the cork is placed when the player interacts to roll it (just outside the hatch light patch). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|ShipTilt")
+	FVector TiltRollStartLocation = FVector(0.0f, -195.0f, 42.0f);
+
+	/** True once the player has triggered this object for tilt rolling at least once (keeps it resting in its initial crate until used). */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling|ShipTilt")
+	bool bHasBeenDroppedForTiltRoll = false;
+
+	/** True when the object rolled toward the high-side wall (-ShipTiltRollAxis) and stopped there; cleared when picked up again. */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling|ShipTilt")
+	bool bStoppedAtHighWall = false;
+
+	/** Committed tilt roll direction (+1 = toward sailor/low side, -1 = toward high-side wall, 0 = waiting for tilt). */
+	UPROPERTY(Transient)
+	int32 CommittedTiltDirection = 0;
+
+	/** Current speed along ShipTiltRollAxis * CommittedTiltDirection. */
+	UPROPERTY(Transient)
+	float CurrentTiltRollSpeed = 0.0f;
+
 	/** Actor currently carrying this object in hands, if any. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "Rolling")
 	TWeakObjectPtr<AActor> CarrierActor;
@@ -235,6 +277,9 @@ protected:
 
 	/** Updates actor transform to stay in front of roller and calculates mesh visual roll rotation. */
 	void UpdateRollingPosition(float DeltaTime);
+
+	/** Updates ship-tilt driven rolling along ShipTiltRollAxis when dropped in a level with AWindShipDirector. */
+	void UpdateShipTiltRolling(float DeltaTime);
 
 	/** Monitors story sequence / dialogue pause state and freezes/resumes physics simulation accordingly. */
 	void UpdateStoryFreezeState();

@@ -1,0 +1,11 @@
+Name,Routine,Start,Action,Target,Montage,Effect
+FatherStorm_010,R_Father_Storm,0,Wait,WindHelmSpot,,
+FatherCompass_010,R_Father_CompassLit,0,Wait,WindHelmSpot,,
+FatherClear_010,R_Father_AllClear,0,Wait,WindHelmSpot,,
+MastStuck_010,R_Mast_Stuck,0,Wait,WindMastSpot,,
+MastReefed_010,R_Mast_Reefed,0,MoveTo,WindMastSecureSpot,,
+MastReefed_020,R_Mast_Reefed,5,Wait,WindMastSecureSpot,,Wind_MastDone
+HoldPlug_010,R_Hold_PlugHands,0,Wait,WindHoldLeakSpot,,
+HoldPump_010,R_Hold_PumpWater,0,MoveTo,WindHoldPumpSpot,,
+HoldPump_020,R_Hold_PumpWater,5,Wait,WindHoldPumpSpot,,Wind_HoldDone
+
