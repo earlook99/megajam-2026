@@ -86,7 +86,12 @@ void AProgressCheckpoint::SaveHere()
 	}
 
 	const FTransform SpawnTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation());
-	const FName EffectiveId = CheckpointId.IsNone() ? GetFName() : CheckpointId;
+	FName EffectiveId = CheckpointId;
+	if (EffectiveId.IsNone())
+	{
+		const FString TrimmedCondition = StoryFlag ? StoryFlag->StateCondition.TrimStartAndEnd() : FString();
+		EffectiveId = !TrimmedCondition.IsEmpty() ? FName(*TrimmedCondition) : GetFName();
+	}
 	if (Checkpoints->SaveCheckpoint(SpawnTransform, EffectiveId) != INDEX_NONE)
 	{
 		bSaved = true;

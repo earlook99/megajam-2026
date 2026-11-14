@@ -57,10 +57,23 @@ void UStoryFlagComponent::BeginPlay()
 	if (USceneComponent* Root = Owner->GetRootComponent())
 	{
 		StartRelativeTransform = Root->GetRelativeTransform();
+		if (ActiveOffset.Equals(FTransform::Identity) && StateCondition.TrimStartAndEnd().Equals(TEXT("Sun_WindowOpen"), ESearchCase::IgnoreCase))
+		{
+			ActiveOffset = FTransform(FRotator(0.0f, -75.0f, 0.0f), FVector(0.0f, 0.0f, 80.0f));
+		}
 		if (!ActiveOffset.Equals(FTransform::Identity))
 		{
 			// Level-placed meshes default to Static, which cannot be moved at runtime.
 			Root->SetMobility(EComponentMobility::Movable);
+			TArray<USceneComponent*> ChildComponents;
+			Root->GetChildrenComponents(true, ChildComponents);
+			for (USceneComponent* Child : ChildComponents)
+			{
+				if (Child)
+				{
+					Child->SetMobility(EComponentMobility::Movable);
+				}
+			}
 		}
 	}
 

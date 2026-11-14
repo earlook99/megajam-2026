@@ -1,18 +1,35 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Checkpoint/CheckpointSubsystem.h"
+#include "Interaction/CarrySlot.h"
+#include "Interaction/CarryableObject.h"
+#include "Interaction/RollableObject.h"
+#include "Routine/RoutineComponent.h"
+#include "Routine/RoutineSubsystem.h"
 #include "Story/StoryStateSubsystem.h"
 #include "UI/FadeSubsystem.h"
+#include "Wind/WindPuzzleActors.h"
 #include "LittleGod.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	const TCHAR* CheckpointSaveSlotName = TEXT("LittleGodCheckpoint");
+	constexpr int32 CheckpointSaveUserIndex = 0;
+}
 
 void UCheckpointSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+
+	LoadCheckpointsFromDisk();
 
 	// Fallback hook in case a level uses a GameMode that does not inherit from ALittleGodGameMode.
 	// OnWorldInitializedActors fires after InitGame/PreInitializeComponents and before any actor's BeginPlay.
@@ -34,6 +51,7 @@ void UCheckpointSubsystem::Deinitialize()
 	LatestCheckpointIndex = INDEX_NONE;
 	PendingRestoreIndex = INDEX_NONE;
 	bPendingRestore = false;
+	bHasPendingWorldStateRestore = false;
 	bRestoreInProgress = false;
 	bRestoredOverlapGuardActive = false;
 
@@ -76,19 +94,39 @@ int32 UCheckpointSubsystem::SaveCheckpoint(const FTransform& PlayerTransform, FN
 		NewCheckpoint.SavedFlags = StorySubsystem->GetAllFlags();
 	}
 
-	const int32 NewIndex = Checkpoints.Add(NewCheckpoint);
+	CaptureWorldStateIntoCheckpoint(World, NewCheckpoint);
+
+	int32 NewIndex = INDEX_NONE;
+	if (!Checkpoints.IsEmpty() &&
+		Checkpoints.Last().LevelName == NewCheckpoint.LevelName &&
+		((Checkpoints.Last().CheckpointId == FName(TEXT("LevelStart_Auto")) && CheckpointId != FName(TEXT("LevelStart_Auto"))) ||
+		 (!CheckpointId.IsNone() && Checkpoints.Last().CheckpointId == CheckpointId)))
+	{
+		NewIndex = Checkpoints.Num() - 1;
+		Checkpoints[NewIndex] = NewCheckpoint;
+	}
+	else
+	{
+		NewIndex = Checkpoints.Add(NewCheckpoint);
+	}
+
 	LatestCheckpointIndex = NewIndex;
 	bRestoredOverlapGuardActive = false;
+
+	SaveCheckpointsToDisk();
 
 	UE_LOG(
 		LogLittleGod,
 		Log,
-		TEXT("Saved checkpoint [%d] (Id: '%s', Level: '%s', Location: %s, Flags: %d)."),
+		TEXT("Saved checkpoint [%d] (Id: '%s', Level: '%s', Location: %s, Flags: %d, Carryables: %d, Rollables: %d, Actors: %d)."),
 		NewIndex,
 		*CheckpointId.ToString(),
 		*CurrentLevelName,
 		*PlayerTransform.GetLocation().ToCompactString(),
-		NewCheckpoint.SavedFlags.Num()
+		NewCheckpoint.SavedFlags.Num(),
+		NewCheckpoint.SavedCarryables.Num(),
+		NewCheckpoint.SavedRollables.Num(),
+		NewCheckpoint.SavedActors.Num()
 	);
 
 	OnCheckpointSaved.Broadcast(NewIndex, Checkpoints[NewIndex]);
@@ -223,15 +261,110 @@ bool UCheckpointSubsystem::GetLatestCheckpoint(FCheckpointData& OutCheckpoint) c
 	return GetCheckpointAtIndex(LatestCheckpointIndex, OutCheckpoint);
 }
 
-void UCheckpointSubsystem::ClearAllCheckpoints()
+void UCheckpointSubsystem::ClearAllCheckpoints(bool bDeleteDiskSave)
 {
 	Checkpoints.Empty();
 	LatestCheckpointIndex = INDEX_NONE;
 	PendingRestoreIndex = INDEX_NONE;
 	bPendingRestore = false;
+	bHasPendingWorldStateRestore = false;
+	PendingWorldStateRestoreData = FCheckpointData();
 	bRestoreInProgress = false;
 	bRestoredOverlapGuardActive = false;
 	LastRestoredCheckpoint = FCheckpointData();
+
+	if (bDeleteDiskSave)
+	{
+		DeleteDiskSave();
+	}
+}
+
+bool UCheckpointSubsystem::SaveCheckpointsToDisk()
+{
+	ULittleGodCheckpointSaveGame* SaveGameObj = Cast<ULittleGodCheckpointSaveGame>(
+		UGameplayStatics::CreateSaveGameObject(ULittleGodCheckpointSaveGame::StaticClass())
+	);
+	if (!SaveGameObj)
+	{
+		UE_LOG(LogLittleGod, Error, TEXT("SaveCheckpointsToDisk failed: could not create SaveGame object."));
+		return false;
+	}
+
+	SaveGameObj->Checkpoints = Checkpoints;
+	SaveGameObj->LatestCheckpointIndex = LatestCheckpointIndex;
+
+	if (!UGameplayStatics::SaveGameToSlot(SaveGameObj, CheckpointSaveSlotName, CheckpointSaveUserIndex))
+	{
+		UE_LOG(LogLittleGod, Error, TEXT("SaveCheckpointsToDisk failed: SaveGameToSlot returned false."));
+		return false;
+	}
+
+	return true;
+}
+
+bool UCheckpointSubsystem::LoadCheckpointsFromDisk()
+{
+	if (!UGameplayStatics::DoesSaveGameExist(CheckpointSaveSlotName, CheckpointSaveUserIndex))
+	{
+		return false;
+	}
+
+	ULittleGodCheckpointSaveGame* LoadedSave = Cast<ULittleGodCheckpointSaveGame>(
+		UGameplayStatics::LoadGameFromSlot(CheckpointSaveSlotName, CheckpointSaveUserIndex)
+	);
+	if (!LoadedSave || LoadedSave->Checkpoints.IsEmpty())
+	{
+		return false;
+	}
+
+	Checkpoints = LoadedSave->Checkpoints;
+	LatestCheckpointIndex = Checkpoints.IsValidIndex(LoadedSave->LatestCheckpointIndex)
+		? LoadedSave->LatestCheckpointIndex
+		: (Checkpoints.Num() - 1);
+
+	// Remove redundant LevelStart_Auto entries when immediately followed by another checkpoint on the same level
+	for (int32 Index = Checkpoints.Num() - 2; Index >= 0; --Index)
+	{
+		if (Checkpoints[Index].CheckpointId == FName(TEXT("LevelStart_Auto")) &&
+			Checkpoints[Index + 1].LevelName == Checkpoints[Index].LevelName)
+		{
+			Checkpoints.RemoveAt(Index);
+			if (LatestCheckpointIndex > Index)
+			{
+				--LatestCheckpointIndex;
+			}
+		}
+	}
+
+	LatestCheckpointIndex = FMath::Clamp(LatestCheckpointIndex, 0, Checkpoints.Num() - 1);
+
+	UE_LOG(
+		LogLittleGod,
+		Log,
+		TEXT("Loaded %d checkpoint(s) from disk (LatestIndex: %d, Level: '%s')."),
+		Checkpoints.Num(),
+		LatestCheckpointIndex,
+		*Checkpoints[LatestCheckpointIndex].LevelName.ToString()
+	);
+
+	return true;
+}
+
+bool UCheckpointSubsystem::DeleteDiskSave()
+{
+	if (!UGameplayStatics::DoesSaveGameExist(CheckpointSaveSlotName, CheckpointSaveUserIndex))
+	{
+		return false;
+	}
+
+	const bool bDeleted = UGameplayStatics::DeleteGameInSlot(CheckpointSaveSlotName, CheckpointSaveUserIndex);
+	UE_LOG(LogLittleGod, Log, TEXT("Deleted checkpoint disk save slot '%s': %s."), CheckpointSaveSlotName, bDeleted ? TEXT("true") : TEXT("false"));
+	return bDeleted;
+}
+
+bool UCheckpointSubsystem::HasDiskSave() const
+{
+	return UGameplayStatics::DoesSaveGameExist(CheckpointSaveSlotName, CheckpointSaveUserIndex);
 }
 
 bool UCheckpointSubsystem::ConsumePendingRestore(FCheckpointData& OutCheckpointData)
@@ -255,6 +388,8 @@ bool UCheckpointSubsystem::ConsumePendingRestore(FCheckpointData& OutCheckpointD
 	LatestCheckpointIndex = RestoreIndex;
 	LastRestoredCheckpoint = OutCheckpointData;
 	bRestoredOverlapGuardActive = true;
+	bHasPendingWorldStateRestore = true;
+	PendingWorldStateRestoreData = OutCheckpointData;
 
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -303,7 +438,7 @@ bool UCheckpointSubsystem::ConsumeRestoredOverlapGuard(FName CheckpointId, const
 
 void UCheckpointSubsystem::HandleWorldInitializedActors(const UWorld::FActorsInitializedParams& Params)
 {
-	if (!bPendingRestore || !Params.World || !Params.World->IsGameWorld())
+	if (!Params.World || !Params.World->IsGameWorld())
 	{
 		return;
 	}
@@ -313,7 +448,302 @@ void UCheckpointSubsystem::HandleWorldInitializedActors(const UWorld::FActorsIni
 		return;
 	}
 
-	FCheckpointData DummyData;
-	ConsumePendingRestore(DummyData);
+	if (bPendingRestore)
+	{
+		FCheckpointData DummyData;
+		ConsumePendingRestore(DummyData);
+	}
+
+	if (bHasPendingWorldStateRestore)
+	{
+		UWorld* TargetWorld = Params.World;
+		TargetWorld->OnWorldBeginPlay.AddUObject(this, &UCheckpointSubsystem::HandleWorldBeginPlay, TargetWorld);
+	}
+}
+
+void UCheckpointSubsystem::HandleWorldBeginPlay(UWorld* World)
+{
+	if (!bHasPendingWorldStateRestore || !World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	if (World->GetGameInstance() != GetGameInstance())
+	{
+		return;
+	}
+
+	const FCheckpointData RestoreData = PendingWorldStateRestoreData;
+	bHasPendingWorldStateRestore = false;
+	PendingWorldStateRestoreData = FCheckpointData();
+
+	ApplyRestoredWorldState(World, RestoreData);
+}
+
+void UCheckpointSubsystem::CaptureWorldStateIntoCheckpoint(UWorld* World, FCheckpointData& OutCheckpoint) const
+{
+	if (!World)
+	{
+		return;
+	}
+
+	if (const URoutineSubsystem* RoutineSubsystem = World->GetSubsystem<URoutineSubsystem>())
+	{
+		OutCheckpoint.SavedRoutineClockTime = RoutineSubsystem->GetClockTime();
+	}
+
+	OutCheckpoint.SavedCarryables.Reset();
+	for (TActorIterator<ACarryableObject> It(World); It; ++It)
+	{
+		const ACarryableObject* Carryable = *It;
+		if (!IsValid(Carryable))
+		{
+			continue;
+		}
+
+		FCheckpointCarryableState State;
+		State.ActorName = Carryable->GetFName();
+		State.ItemTag = Carryable->GetItemTag();
+		State.WorldTransform = Carryable->GetActorTransform();
+		if (const ACarrySlot* Slot = Carryable->GetCurrentSlot())
+		{
+			State.PlacedSlotName = Slot->GetFName();
+		}
+		if (const AWindLantern* Lantern = Cast<AWindLantern>(Carryable))
+		{
+			State.bIsLit = Lantern->IsLit();
+		}
+		OutCheckpoint.SavedCarryables.Add(State);
+	}
+
+	OutCheckpoint.SavedRollables.Reset();
+	for (TActorIterator<ARollableObject> It(World); It; ++It)
+	{
+		const ARollableObject* Rollable = *It;
+		if (!IsValid(Rollable))
+		{
+			continue;
+		}
+
+		FCheckpointRollableState State;
+		State.ActorName = Rollable->GetFName();
+		State.ItemTag = Rollable->GetItemTag();
+		State.WorldTransform = Rollable->GetActorTransform();
+		State.RollingRadius = Rollable->GetRollingRadius();
+		State.bIsFixed = Rollable->IsFixed();
+		if (const ACarrySlot* Slot = Rollable->GetCurrentSlot())
+		{
+			State.PlacedSlotName = Slot->GetFName();
+		}
+		OutCheckpoint.SavedRollables.Add(State);
+	}
+
+	OutCheckpoint.SavedActors.Reset();
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	for (TActorIterator<ACharacter> It(World); It; ++It)
+	{
+		const ACharacter* Character = *It;
+		if (!IsValid(Character) || Character == PlayerPawn || Character->IsPlayerControlled())
+		{
+			continue;
+		}
+
+		FCheckpointActorState State;
+		State.ActorName = Character->GetFName();
+		State.WorldTransform = Character->GetActorTransform();
+		State.bHiddenInGame = Character->IsHidden();
+		OutCheckpoint.SavedActors.Add(State);
+	}
+}
+
+void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpointData& Data)
+{
+	if (!World)
+	{
+		return;
+	}
+
+	if (Data.SavedRoutineClockTime > 0.0)
+	{
+		if (URoutineSubsystem* RoutineSubsystem = World->GetSubsystem<URoutineSubsystem>())
+		{
+			RoutineSubsystem->SetClockTime(Data.SavedRoutineClockTime);
+		}
+	}
+
+	TMap<FName, ACarrySlot*> SlotsByName;
+	for (TActorIterator<ACarrySlot> It(World); It; ++It)
+	{
+		if (ACarrySlot* Slot = *It)
+		{
+			SlotsByName.Add(Slot->GetFName(), Slot);
+		}
+	}
+
+	for (const FCheckpointCarryableState& Saved : Data.SavedCarryables)
+	{
+		ACarryableObject* MatchedCarryable = nullptr;
+		for (TActorIterator<ACarryableObject> It(World); It; ++It)
+		{
+			ACarryableObject* Candidate = *It;
+			if (!Candidate)
+			{
+				continue;
+			}
+			if (Candidate->GetFName() == Saved.ActorName)
+			{
+				MatchedCarryable = Candidate;
+				break;
+			}
+			if (!MatchedCarryable && !Saved.ItemTag.IsNone() && Candidate->GetItemTag() == Saved.ItemTag)
+			{
+				MatchedCarryable = Candidate;
+			}
+		}
+
+		if (!MatchedCarryable)
+		{
+			continue;
+		}
+
+		if (AWindLantern* Lantern = Cast<AWindLantern>(MatchedCarryable))
+		{
+			Lantern->SetLit(Saved.bIsLit);
+		}
+
+		if (!Saved.PlacedSlotName.IsNone())
+		{
+			if (ACarrySlot* const* FoundSlot = SlotsByName.Find(Saved.PlacedSlotName))
+			{
+				ACarrySlot* TargetSlot = *FoundSlot;
+				if (TargetSlot && MatchedCarryable->GetCurrentSlot() != TargetSlot)
+				{
+					TargetSlot->PlaceObject(MatchedCarryable, nullptr, false);
+				}
+			}
+		}
+		else if (MatchedCarryable->GetCurrentSlot() == nullptr && !MatchedCarryable->IsCarried())
+		{
+			MatchedCarryable->SetActorTransform(Saved.WorldTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
+
+	for (const FCheckpointRollableState& Saved : Data.SavedRollables)
+	{
+		ARollableObject* MatchedRollable = nullptr;
+		for (TActorIterator<ARollableObject> It(World); It; ++It)
+		{
+			ARollableObject* Candidate = *It;
+			if (!Candidate)
+			{
+				continue;
+			}
+			if (Candidate->GetFName() == Saved.ActorName)
+			{
+				MatchedRollable = Candidate;
+				break;
+			}
+			if (!MatchedRollable && !Saved.ItemTag.IsNone() && Candidate->GetItemTag() == Saved.ItemTag)
+			{
+				MatchedRollable = Candidate;
+			}
+		}
+
+		if (!MatchedRollable)
+		{
+			continue;
+		}
+
+		if (Saved.RollingRadius > 0.0f)
+		{
+			MatchedRollable->SetRollingRadius(Saved.RollingRadius);
+		}
+
+		if (!Saved.PlacedSlotName.IsNone())
+		{
+			if (ACarrySlot* const* FoundSlot = SlotsByName.Find(Saved.PlacedSlotName))
+			{
+				ACarrySlot* TargetSlot = *FoundSlot;
+				if (TargetSlot && MatchedRollable->GetCurrentSlot() != TargetSlot)
+				{
+					TargetSlot->PlaceRollableObject(MatchedRollable, nullptr, false);
+				}
+			}
+		}
+		else if (MatchedRollable->GetCurrentSlot() == nullptr && !MatchedRollable->IsCarried())
+		{
+			MatchedRollable->SetActorTransform(Saved.WorldTransform, false, nullptr, ETeleportType::TeleportPhysics);
+			MatchedRollable->SetFixed(Saved.bIsFixed);
+		}
+	}
+
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (!Data.SavedActors.IsEmpty())
+	{
+		for (TActorIterator<ACharacter> It(World); It; ++It)
+		{
+			ACharacter* Character = *It;
+			if (!IsValid(Character) || Character == PlayerPawn || Character->IsPlayerControlled())
+			{
+				continue;
+			}
+
+			for (const FCheckpointActorState& SavedActor : Data.SavedActors)
+			{
+				if (Character->GetFName() == SavedActor.ActorName)
+				{
+					Character->SetActorTransform(SavedActor.WorldTransform, false, nullptr, ETeleportType::TeleportPhysics);
+					if (URoutineComponent* RoutineComp = Character->FindComponentByClass<URoutineComponent>())
+					{
+						RoutineComp->MarkReselectRoutine();
+					}
+					break;
+				}
+			}
+		}
+	}
+	else
+	{
+		// Fallback for older checkpoints saved before SavedActors was recorded: snap NPCs whose stationary flags are already active
+		for (TActorIterator<ACharacter> It(World); It; ++It)
+		{
+			ACharacter* Character = *It;
+			if (!IsValid(Character) || Character == PlayerPawn || Character->IsPlayerControlled())
+			{
+				continue;
+			}
+
+			URoutineComponent* RoutineComp = Character->FindComponentByClass<URoutineComponent>();
+			if (!RoutineComp)
+			{
+				continue;
+			}
+
+			FName TargetTag = NAME_None;
+			if (RoutineComp->NpcId == FName(TEXT("Mom")) && Data.SavedFlags.Contains(FName(TEXT("Sun_PotOnStove"))))
+			{
+				TargetTag = FName(TEXT("KitchenStove"));
+			}
+			else if (RoutineComp->NpcId == FName(TEXT("KidA")) && Data.SavedFlags.Contains(FName(TEXT("Sun_KidAAtHome"))))
+			{
+				TargetTag = FName(TEXT("KidAHome"));
+			}
+
+			if (!TargetTag.IsNone())
+			{
+				for (TActorIterator<AActor> TargetIt(World); TargetIt; ++TargetIt)
+				{
+					if (TargetIt->Tags.Contains(TargetTag))
+					{
+						const FVector TargetLoc = TargetIt->GetActorLocation();
+						const float HalfHeight = Character->GetCapsuleComponent() ? Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.0f;
+						Character->SetActorLocation(FVector(TargetLoc.X, TargetLoc.Y, FMath::Max(Character->GetActorLocation().Z, TargetLoc.Z + HalfHeight)), false, nullptr, ETeleportType::TeleportPhysics);
+						RoutineComp->MarkReselectRoutine();
+						break;
+					}
+				}
+			}
+		}
+	}
 }
 

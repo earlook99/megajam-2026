@@ -3,11 +3,81 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CheckpointSubsystem.generated.h"
 
 /**
- * Snapshot of player state at a checkpoint: level, player transform, and story flags.
+ * Snapshot of a carryable object's state at a checkpoint.
+ */
+USTRUCT(BlueprintType)
+struct LITTLEGOD_API FCheckpointCarryableState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName ActorName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName ItemTag = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FTransform WorldTransform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName PlacedSlotName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	bool bIsLit = false;
+};
+
+/**
+ * Snapshot of a rollable object's state at a checkpoint.
+ */
+USTRUCT(BlueprintType)
+struct LITTLEGOD_API FCheckpointRollableState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName ActorName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName ItemTag = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FTransform WorldTransform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	float RollingRadius = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	bool bIsFixed = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName PlacedSlotName = NAME_None;
+};
+
+/**
+ * Snapshot of a world actor (e.g. NPC character) at a checkpoint.
+ */
+USTRUCT(BlueprintType)
+struct LITTLEGOD_API FCheckpointActorState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FName ActorName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	FTransform WorldTransform = FTransform::Identity;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	bool bHiddenInGame = false;
+};
+
+/**
+ * Snapshot of player and world state at a checkpoint: level, player transform, story flags, and props/NPCs.
  */
 USTRUCT(BlueprintType)
 struct LITTLEGOD_API FCheckpointData
@@ -29,6 +99,38 @@ struct LITTLEGOD_API FCheckpointData
 	/** Story flags captured from UStoryStateSubsystem::GetAllFlags(). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
 	TArray<FName> SavedFlags;
+
+	/** Routine clock time captured from URoutineSubsystem::GetClockTime(). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	double SavedRoutineClockTime = 0.0;
+
+	/** Snapshot of carryable props in the level at checkpoint time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	TArray<FCheckpointCarryableState> SavedCarryables;
+
+	/** Snapshot of rollable props in the level at checkpoint time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	TArray<FCheckpointRollableState> SavedRollables;
+
+	/** Snapshot of non-player characters in the level at checkpoint time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	TArray<FCheckpointActorState> SavedActors;
+};
+
+/**
+ * Persistent save game object written to disk whenever a checkpoint is saved.
+ */
+UCLASS()
+class LITTLEGOD_API ULittleGodCheckpointSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TArray<FCheckpointData> Checkpoints;
+
+	UPROPERTY()
+	int32 LatestCheckpointIndex = INDEX_NONE;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCheckpointSavedSignature, int32, CheckpointIndex, const FCheckpointData&, CheckpointData);
@@ -113,7 +215,23 @@ public:
 
 	/** Clears all saved checkpoints and resets pending restoration state. */
 	UFUNCTION(BlueprintCallable, Category = "Checkpoint")
-	void ClearAllCheckpoints();
+	void ClearAllCheckpoints(bool bDeleteDiskSave = false);
+
+	/** Saves the current checkpoints array and latest index to disk. */
+	UFUNCTION(BlueprintCallable, Category = "Checkpoint")
+	bool SaveCheckpointsToDisk();
+
+	/** Loads saved checkpoints from disk into memory. */
+	UFUNCTION(BlueprintCallable, Category = "Checkpoint")
+	bool LoadCheckpointsFromDisk();
+
+	/** Deletes the checkpoint save file from disk without clearing in-memory state unless ClearAllCheckpoints is called. */
+	UFUNCTION(BlueprintCallable, Category = "Checkpoint")
+	bool DeleteDiskSave();
+
+	/** Returns true if a checkpoint save file exists on disk. */
+	UFUNCTION(BlueprintPure, Category = "Checkpoint")
+	bool HasDiskSave() const;
 
 	/**
 	 * Called by ALittleGodGameMode::InitGame during level load (after old world teardown and before new actors' BeginPlay).
@@ -145,6 +263,9 @@ public:
 
 private:
 	void HandleWorldInitializedActors(const UWorld::FActorsInitializedParams& Params);
+	void HandleWorldBeginPlay(UWorld* World);
+	void CaptureWorldStateIntoCheckpoint(UWorld* World, FCheckpointData& OutCheckpoint) const;
+	void ApplyRestoredWorldState(UWorld* World, const FCheckpointData& Data);
 
 	UPROPERTY()
 	TArray<FCheckpointData> Checkpoints;
@@ -152,6 +273,9 @@ private:
 	int32 LatestCheckpointIndex = INDEX_NONE;
 	int32 PendingRestoreIndex = INDEX_NONE;
 	bool bPendingRestore = false;
+
+	bool bHasPendingWorldStateRestore = false;
+	FCheckpointData PendingWorldStateRestoreData;
 
 	bool bRestoredOverlapGuardActive = false;
 	FCheckpointData LastRestoredCheckpoint;

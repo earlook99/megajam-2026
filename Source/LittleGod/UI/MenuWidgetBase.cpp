@@ -4,6 +4,7 @@
 #include "UI/SettingsMenuWidget.h"
 #include "UI/UISettings.h"
 #include "Chapter/ChapterSubsystem.h"
+#include "Checkpoint/CheckpointSubsystem.h"
 #include "Story/StoryStateSubsystem.h"
 #include "LittleGod.h"
 #include "Blueprint/WidgetTree.h"
@@ -108,6 +109,11 @@ bool UMenuWidgetBase::TransitionToFirstChapter()
 		StoryState->ResetAllFlags();
 	}
 
+	if (UCheckpointSubsystem* CheckpointSubsystem = GameInstance ? GameInstance->GetSubsystem<UCheckpointSubsystem>() : nullptr)
+	{
+		CheckpointSubsystem->ClearAllCheckpoints(true);
+	}
+
 	UChapterSubsystem* ChapterSubsystem = GameInstance ? GameInstance->GetSubsystem<UChapterSubsystem>() : nullptr;
 	if (!ChapterSubsystem)
 	{
@@ -138,7 +144,7 @@ bool UMenuWidgetBase::TransitionToTitleLevel()
 		return false;
 	}
 
-	if (ChapterSubsystem->TransitionToTitle(true))
+	if (ChapterSubsystem->TransitionToTitle(false))
 	{
 		return true;
 	}
@@ -148,7 +154,7 @@ bool UMenuWidgetBase::TransitionToTitleLevel()
 		? UISettings->FallbackTitleLevelName
 		: FName(TEXT("L_MainMenu"));
 
-	return ChapterSubsystem->TransitionToLevel(FallbackLevel, true);
+	return ChapterSubsystem->TransitionToLevel(FallbackLevel, false);
 }
 
 #if WITH_EDITOR

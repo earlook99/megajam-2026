@@ -10,6 +10,26 @@ class UButton;
 class UTextBlock;
 
 /**
+ * Slate confirmation overlay shown when the player clicks Start while saved checkpoint data exists.
+ */
+UCLASS()
+class LITTLEGOD_API UNewGameConfirmWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	TFunction<void()> OnConfirmed;
+	TFunction<void()> OnCanceled;
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+	FReply HandleConfirmClicked();
+	FReply HandleCancelClicked();
+};
+
+/**
  * Base widget for the Main Menu (Title) screen.
  * Provides Start, optional Continue (checkpoint), Settings, and Quit actions.
  */
@@ -52,5 +72,10 @@ private:
 	void HandleQuitClicked();
 
 	void RefreshContinueButtonState();
+	void ShowNewGameConfirmDialog();
+	void CloseNewGameConfirmDialog();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNewGameConfirmWidget> ActiveConfirmDialog;
 };
 

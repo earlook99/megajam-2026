@@ -19,6 +19,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Routine")
 	double GetClockTime() const { return ClockTime; }
 
+	/** Restores the shared routine clock time (used when loading a checkpoint). */
+	void SetClockTime(double NewClockTime) { ClockTime = FMath::Max(0.0, NewClockTime); }
+
 	void RegisterComponent(URoutineComponent* Component);
 	void UnregisterComponent(URoutineComponent* Component);
 

@@ -34,7 +34,7 @@ public:
 
 	/** Transitions to TitleLevelName configured in UChapterSettings (if set). */
 	UFUNCTION(BlueprintCallable, Category = "Chapter")
-	bool TransitionToTitle(bool bClearCheckpoints = true);
+	bool TransitionToTitle(bool bClearCheckpoints = false);
 
 	/** Overrides the chapter level list at runtime. */
 	UFUNCTION(BlueprintCallable, Category = "Chapter")

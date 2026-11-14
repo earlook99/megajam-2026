@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LittleGodGameMode.h"
+#include "Chapter/ChapterSettings.h"
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Suspicion/SuspicionSubsystem.h"
 #include "Snow/SnowmanBuildSpot.h"
 #include "UI/FailureNoticeWidget.h"
 #include "UI/FadeSubsystem.h"
+#include "UI/UISettings.h"
 #include "LittleGod.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -54,6 +56,50 @@ void ALittleGodGameMode::BeginPlay()
 		if (USuspicionSubsystem* SuspicionSubsystem = World->GetSubsystem<USuspicionSubsystem>())
 		{
 			SuspicionSubsystem->OnSuspicionMaxed.AddUniqueDynamic(this, &ALittleGodGameMode::HandleSuspicionMaxed);
+		}
+
+		// Automatically save an initial checkpoint on next tick when entering a non-title level
+		// if no checkpoint for this level was saved yet (e.g., by a level-start AProgressCheckpoint).
+		const FName CurrentLevelName(*UGameplayStatics::GetCurrentLevelName(World, true));
+		const UChapterSettings* ChapterSettings = GetDefault<UChapterSettings>();
+		const UUISettings* UISettings = GetDefault<UUISettings>();
+		const FName TitleLevelName = (ChapterSettings && !ChapterSettings->TitleLevelName.IsNone())
+			? ChapterSettings->TitleLevelName
+			: ((UISettings && !UISettings->FallbackTitleLevelName.IsNone())
+				? UISettings->FallbackTitleLevelName
+				: FName(TEXT("L_MainMenu")));
+
+		if (!CurrentLevelName.IsNone() && CurrentLevelName != TitleLevelName)
+		{
+			TWeakObjectPtr<ALittleGodGameMode> WeakThis(this);
+			World->GetTimerManager().SetTimerForNextTick([WeakThis, CurrentLevelName]()
+			{
+				ALittleGodGameMode* StrongThis = WeakThis.Get();
+				UWorld* CurrentWorld = StrongThis ? StrongThis->GetWorld() : nullptr;
+				UGameInstance* GI = CurrentWorld ? CurrentWorld->GetGameInstance() : nullptr;
+				UCheckpointSubsystem* CheckpointSub = GI ? GI->GetSubsystem<UCheckpointSubsystem>() : nullptr;
+				if (!CheckpointSub)
+				{
+					return;
+				}
+
+				FCheckpointData LatestCheckpoint;
+				if (CheckpointSub->GetLatestCheckpoint(LatestCheckpoint) && LatestCheckpoint.LevelName == CurrentLevelName)
+				{
+					return;
+				}
+
+				if (APlayerController* PC = CurrentWorld->GetFirstPlayerController())
+				{
+					if (APawn* PlayerPawn = PC->GetPawn())
+					{
+						CheckpointSub->SaveCheckpointForActor(PlayerPawn, FName(TEXT("LevelStart_Auto")));
+						return;
+					}
+				}
+
+				CheckpointSub->SaveCheckpoint(StrongThis->GetPlayerSpawnTransform(), FName(TEXT("LevelStart_Auto")));
+			});
 		}
 
 		// Ensure snowman test setup exists for immediate playtesting in test / ThirdPerson levels

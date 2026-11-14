@@ -9,6 +9,7 @@
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/GameInstance.h"
+#include "EngineUtils.h"
 
 ACarrySlot::ACarrySlot()
 {
@@ -114,6 +115,54 @@ void ACarrySlot::BeginPlay()
 		else if (RestoreTargetRollableObject && !PlacedRollableObject.IsValid())
 		{
 			PlaceRollableObject(RestoreTargetRollableObject.Get(), nullptr, false);
+		}
+
+		if (!IsOccupied() && GetWorld())
+		{
+			ACarryableObject* BestCarryable = nullptr;
+			float BestCarryableDistSq = TNumericLimits<float>::Max();
+			for (TActorIterator<ACarryableObject> It(GetWorld()); It; ++It)
+			{
+				ACarryableObject* Candidate = *It;
+				if (Candidate && !Candidate->IsCarried() && Candidate->GetCurrentSlot() == nullptr && CanAcceptObject(Candidate))
+				{
+					const float DistSq = FVector::DistSquared(GetActorLocation(), Candidate->GetActorLocation());
+					if (DistSq < BestCarryableDistSq)
+					{
+						BestCarryableDistSq = DistSq;
+						BestCarryable = Candidate;
+					}
+				}
+			}
+
+			if (BestCarryable)
+			{
+				PlaceObject(BestCarryable, nullptr, false);
+			}
+		}
+
+		if (!IsOccupied() && GetWorld())
+		{
+			ARollableObject* BestRollable = nullptr;
+			float BestRollableDistSq = TNumericLimits<float>::Max();
+			for (TActorIterator<ARollableObject> It(GetWorld()); It; ++It)
+			{
+				ARollableObject* RollCandidate = *It;
+				if (RollCandidate && !RollCandidate->IsCarried() && RollCandidate->GetCurrentSlot() == nullptr && CanAcceptRollableObject(RollCandidate))
+				{
+					const float DistSq = FVector::DistSquared(GetActorLocation(), RollCandidate->GetActorLocation());
+					if (DistSq < BestRollableDistSq)
+					{
+						BestRollableDistSq = DistSq;
+						BestRollable = RollCandidate;
+					}
+				}
+			}
+
+			if (BestRollable)
+			{
+				PlaceRollableObject(BestRollable, nullptr, false);
+			}
 		}
 	}
 	else if (InitialPlacedObject && !PlacedObject.IsValid())
