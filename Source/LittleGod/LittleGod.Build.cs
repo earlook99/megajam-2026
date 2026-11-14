@@ -31,6 +31,14 @@ public class LittleGod : ModuleRules
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "UMGEditor" });
+
+			// Snow cap baking (ASnowCapBuilder), editor only.
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"GeometryCore",
+				"GeometryFramework",
+				"GeometryScriptingCore",
+				"GeometryScriptingEditor"
+			});
 		}
 
 		PublicIncludePaths.AddRange(new string[] {
