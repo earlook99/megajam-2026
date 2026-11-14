@@ -1,6 +1,10 @@
 #include "StoryFlagComponent.h"
 #include "StoryStateSubsystem.h"
 #include "Interaction/InteractableComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/Character.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/Actor.h"
 
@@ -36,9 +40,32 @@ void UStoryFlagComponent::BeginPlay()
 		}
 	}
 
+	bStartedHidden = Owner->IsHidden();
+	bStartedWithCollision = Owner->GetActorEnableCollision();
+	if (const ACharacter* Character = Cast<ACharacter>(Owner))
+	{
+		StartedCapsuleResponses = Character->GetCapsuleComponent()->GetCollisionResponseToChannels();
+		if (const USkeletalMeshComponent* Mesh = Character->GetMesh())
+		{
+			StartedMeshCollision = Mesh->GetCollisionEnabled();
+		}
+	}
+
 	RefreshInteractable();
+	RefreshHidden();
+
+	if (USceneComponent* Root = Owner->GetRootComponent())
+	{
+		StartRelativeTransform = Root->GetRelativeTransform();
+		if (!ActiveOffset.Equals(FTransform::Identity))
+		{
+			// Level-placed meshes default to Static, which cannot be moved at runtime.
+			Root->SetMobility(EComponentMobility::Movable);
+		}
+	}
 
 	bStateActive = Story->EvaluateCondition(StateCondition);
+	ApplyActiveOffset();
 	OnStateChanged.Broadcast(bStateActive, true);
 }
 
@@ -64,7 +91,7 @@ void UStoryFlagComponent::RefreshInteractable()
 	UInteractableComponent* Interactable = BoundInteractable.Get();
 	if (Story && Interactable && !InteractCondition.IsEmpty())
 	{
-		Interactable->SetInteractable(Story->EvaluateCondition(InteractCondition));
+		Interactable->SetInteractable(!bHideApplied && Story->EvaluateCondition(InteractCondition));
 	}
 }
 
@@ -77,13 +104,99 @@ void UStoryFlagComponent::HandleFlagChanged(FName Flag, bool bNewValue)
 	}
 
 	RefreshInteractable();
+	RefreshHidden();
 
 	const bool bNewState = Story->EvaluateCondition(StateCondition);
 	if (bNewState != bStateActive)
 	{
 		bStateActive = bNewState;
+		ApplyActiveOffset();
 		OnStateChanged.Broadcast(bStateActive, false);
 	}
+}
+
+void UStoryFlagComponent::RefreshHidden()
+{
+	UStoryStateSubsystem* Story = BoundStory.Get();
+	AActor* Owner = GetOwner();
+	if (!Story || !Owner || HideCondition.IsEmpty())
+	{
+		return;
+	}
+
+	const bool bHide = Story->EvaluateCondition(HideCondition);
+	if (bHide == bHideApplied)
+	{
+		return;
+	}
+	bHideApplied = bHide;
+
+	Owner->SetActorHiddenInGame(bHide || bStartedHidden);
+
+	if (ACharacter* Character = Cast<ACharacter>(Owner))
+	{
+		// Turning off a character's collision freezes CharacterMovement or drops it through the floor,
+		// so the capsule keeps its world responses (floors can be WorldStatic or WorldDynamic) and ignores everything else.
+		UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+		USkeletalMeshComponent* Mesh = Character->GetMesh();
+		if (bHide)
+		{
+			Capsule->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, StartedCapsuleResponses.GetResponse(ECC_WorldStatic));
+			Capsule->SetCollisionResponseToChannel(ECC_WorldDynamic, StartedCapsuleResponses.GetResponse(ECC_WorldDynamic));
+			if (Mesh)
+			{
+				Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+		}
+		else
+		{
+			Capsule->SetCollisionResponseToChannels(StartedCapsuleResponses);
+			if (Mesh)
+			{
+				Mesh->SetCollisionEnabled(StartedMeshCollision);
+			}
+		}
+	}
+	else
+	{
+		Owner->SetActorEnableCollision(!bHide && bStartedWithCollision);
+	}
+
+	if (UInteractableComponent* Interactable = BoundInteractable.Get())
+	{
+		if (InteractCondition.IsEmpty())
+		{
+			Interactable->SetInteractable(!bHide);
+		}
+		else
+		{
+			RefreshInteractable();
+		}
+	}
+}
+
+void UStoryFlagComponent::ApplyActiveOffset()
+{
+	const AActor* Owner = GetOwner();
+	USceneComponent* Root = Owner ? Owner->GetRootComponent() : nullptr;
+	if (!Root || ActiveOffset.Equals(FTransform::Identity))
+	{
+		return;
+	}
+
+	if (!bStateActive)
+	{
+		Root->SetRelativeTransform(StartRelativeTransform);
+		return;
+	}
+
+	// Composed by hand rather than ActiveOffset * Start so the offset stays in centimeters regardless of the root's scale.
+	const FTransform Moved(
+		StartRelativeTransform.GetRotation() * ActiveOffset.GetRotation(),
+		StartRelativeTransform.GetRotation().RotateVector(ActiveOffset.GetTranslation()) + StartRelativeTransform.GetTranslation(),
+		ActiveOffset.GetScale3D() * StartRelativeTransform.GetScale3D());
+	Root->SetRelativeTransform(Moved);
 }
 
 void UStoryFlagComponent::HandleInteracted(AActor* Interactor)
