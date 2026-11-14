@@ -26,7 +26,7 @@ public class LittleGod : ModuleRules
 			"MovieScene"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Niagara" });
 
 		if (Target.bBuildEditor)
 		{
