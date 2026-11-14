@@ -28,6 +28,9 @@ protected:
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> ResumeButton;
 
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> RestartCheckpointButton;
+
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> SettingsButton;
 
@@ -40,6 +43,9 @@ protected:
 private:
 	UFUNCTION()
 	void HandleResumeClicked();
+
+	UFUNCTION()
+	void HandleRestartCheckpointClicked();
 
 	UFUNCTION()
 	void HandleSettingsClicked();

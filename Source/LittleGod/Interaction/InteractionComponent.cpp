@@ -6,6 +6,8 @@
 #include "Interaction/CarrySlot.h"
 #include "Interaction/RollableObject.h"
 #include "Suspicion/SuspicionSubsystem.h"
+#include "UI/InstructionSubsystem.h"
+#include "Snow/SnowmanBuildSpot.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -14,6 +16,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 
 UInteractionComponent::UInteractionComponent()
@@ -332,6 +335,46 @@ void UInteractionComponent::UpdateNearbyInteractables()
 
 	ActivePromptTargets = MoveTemp(NewNearbyTargets);
 
+	// Check for first-time control instruction triggers (Lift/Place and Roll)
+	if (UGameInstance* GI = Owner->GetGameInstance())
+	{
+		if (UInstructionSubsystem* InstructionSub = GI->GetSubsystem<UInstructionSubsystem>())
+		{
+			for (const TWeakObjectPtr<UInteractableComponent>& Target : ActivePromptTargets)
+			{
+				if (!Target.IsValid())
+				{
+					continue;
+				}
+
+				AActor* TargetOwner = Target->GetOwner();
+				if (!TargetOwner)
+				{
+					continue;
+				}
+
+				if (TargetOwner->IsA<ACarryableObject>())
+				{
+					InstructionSub->TryShowInstruction(
+						FName(TEXT("Instruction_LiftPlace")),
+						NSLOCTEXT("Instruction", "LiftPlaceTitle", "Minor Magic: Lift & Place"),
+						NSLOCTEXT("Instruction", "LiftPlaceBody", "Use your minor magic to lift and carry light objects.\n\n- Press [E] to lift an object.\n- Press [E] again to place it down.\n\nBeware: If the watcher sees you using magic, your suspicion will rise!"),
+						NSLOCTEXT("Instruction", "GotItBtn", "Got it  [E]")
+					);
+				}
+				else if (TargetOwner->IsA<ARollableObject>())
+				{
+					InstructionSub->TryShowInstruction(
+						FName(TEXT("Instruction_Roll")),
+						NSLOCTEXT("Instruction", "RollTitle", "Heavy Objects: Roll"),
+						NSLOCTEXT("Instruction", "RollBody", "Heavy objects are too heavy to lift into the air.\n\n- Approach and interact to push and roll them along the ground.\n- Roll them into position to solve puzzles and clear paths."),
+						NSLOCTEXT("Instruction", "GotItBtn", "Got it  [E]")
+					);
+				}
+			}
+		}
+	}
+
 	UInteractableComponent* PreviousFocused = CurrentFocusedTarget.Get();
 	UInteractableComponent* NewFocused = FindBestLookTarget();
 	if (PreviousFocused != NewFocused)
@@ -507,6 +550,33 @@ void UInteractionComponent::BroadcastMinorMagicAction(EMinorMagicAction Action, 
 	}
 
 	OnMinorMagicAction.Broadcast(Owner, Action);
+
+	if (Action == EMinorMagicAction::PickUp)
+	{
+		if (UGameInstance* GI = Owner->GetGameInstance())
+		{
+			if (UInstructionSubsystem* InstructionSub = GI->GetSubsystem<UInstructionSubsystem>())
+			{
+				if (!InstructionSub->HasShownInstruction(FName(TEXT("Instruction_Suspicion_Snow"))))
+				{
+					const UWorld* World = GetWorld();
+					const FString MapName = World ? World->GetMapName() : FString();
+					const bool bIsSnowLevel = MapName.Contains(TEXT("Snow"), ESearchCase::IgnoreCase) ||
+						(World && UGameplayStatics::GetActorOfClass(World, ASnowmanBuildSpot::StaticClass()) != nullptr);
+
+					if (bIsSnowLevel)
+					{
+						InstructionSub->TryShowInstruction(
+							FName(TEXT("Instruction_Suspicion_Snow")),
+							NSLOCTEXT("Instruction", "SnowSuspicionTitle", "Watchful Children"),
+							NSLOCTEXT("Instruction", "SnowSuspicionBody", "The gauge shows your suspicion. If it fills completely, you will awaken from the dream and restart at the latest checkpoint.\n\n- Lifting objects with minor magic while in the children's line of sight increases suspicion.\n- Wait until their backs are turned before moving objects!"),
+							NSLOCTEXT("Instruction", "GotItBtn", "Got it  [E]")
+						);
+					}
+				}
+			}
+		}
+	}
 }
 
 bool UInteractionComponent::PickUpObject(ACarryableObject* ObjectToCarry)

@@ -7,6 +7,7 @@
 #include "Snow/SnowmanBuildSpot.h"
 #include "UI/FailureNoticeWidget.h"
 #include "UI/FadeSubsystem.h"
+#include "UI/InstructionSubsystem.h"
 #include "UI/UISettings.h"
 #include "LittleGod.h"
 #include "Blueprint/UserWidget.h"
@@ -126,6 +127,26 @@ void ALittleGodGameMode::BeginPlay()
 					}
 				}
 			}, 0.2f, false);
+		}
+		// Trigger Wind Chapter instruction if entering a wind level
+		if (CurrentMap.Contains(TEXT("Wind"), ESearchCase::IgnoreCase))
+		{
+			FTimerHandle WindInstructionTimerHandle;
+			World->GetTimerManager().SetTimer(WindInstructionTimerHandle, [this]()
+			{
+				if (UGameInstance* GI = GetGameInstance())
+				{
+					if (UInstructionSubsystem* InstructionSub = GI->GetSubsystem<UInstructionSubsystem>())
+					{
+						InstructionSub->TryShowInstruction(
+							FName(TEXT("Instruction_Suspicion_Wind")),
+							NSLOCTEXT("Instruction", "WindSuspicionTitle", "The Wind God's Watch"),
+							NSLOCTEXT("Instruction", "WindSuspicionBody", "The gauge shows your suspicion. If it fills completely, you will awaken from the dream and restart at the latest checkpoint.\n\n- The Wind God watches over the deck.\n- However, while the Wind God unleashes gusts with eyes shut tight, you will not be caught!"),
+							NSLOCTEXT("Instruction", "GotItBtn", "Got it  [E]")
+						);
+					}
+				}
+			}, 0.8f, false);
 		}
 	}
 }

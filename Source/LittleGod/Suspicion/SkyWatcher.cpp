@@ -4,6 +4,7 @@
 #include "Suspicion/SuspicionSubsystem.h"
 #include "Interaction/InteractionComponent.h"
 #include "Interaction/RollableObject.h"
+#include "UI/InstructionSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
@@ -171,6 +172,22 @@ void ASkyWatcher::EvaluatePlayerExposure()
 		bIsPlayerExposed = bNewExposed;
 		ReceiveOnExposureChanged(bIsPlayerExposed);
 		OnExposureChanged.Broadcast(bIsPlayerExposed);
+
+		if (bIsPlayerExposed && DetectionMode == EWatcherDetectionMode::Presence)
+		{
+			if (UGameInstance* GI = GetGameInstance())
+			{
+				if (UInstructionSubsystem* InstructionSub = GI->GetSubsystem<UInstructionSubsystem>())
+				{
+					InstructionSub->TryShowInstruction(
+						FName(TEXT("Instruction_Suspicion_Sun")),
+						NSLOCTEXT("Instruction", "SunSuspicionTitle", "The Sun's Gaze"),
+						NSLOCTEXT("Instruction", "SunSuspicionBody", "The gauge shows your suspicion. If it fills completely, you will awaken from the dream and restart at the latest checkpoint.\n\n- Standing outside shade under the Sun's gaze increases suspicion.\n- Take shelter in the shade to cool down and lower suspicion."),
+						NSLOCTEXT("Instruction", "GotItBtn", "Got it  [E]")
+					);
+				}
+			}
+		}
 	}
 
 	bool bShouldDetect = false;

@@ -11,6 +11,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Routine/RoutineSubsystem.h"
 #include "Suspicion/SkyWatcher.h"
+#include "UI/InstructionSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace WindSeaSwell
@@ -65,6 +66,27 @@ void AWindShipDirector::BeginPlay()
 	// Initialize phase
 	const double InitialClock = GetCurrentClockTime();
 	UpdateGustPhase(InitialClock);
+
+	// Show Wind Chapter control / suspicion rule instruction shortly after level start
+	if (UWorld* World = GetWorld())
+	{
+		FTimerHandle InstructionTimerHandle;
+		World->GetTimerManager().SetTimer(InstructionTimerHandle, [this]()
+		{
+			if (UGameInstance* GI = GetGameInstance())
+			{
+				if (UInstructionSubsystem* InstructionSub = GI->GetSubsystem<UInstructionSubsystem>())
+				{
+					InstructionSub->TryShowInstruction(
+						FName(TEXT("Instruction_Suspicion_Wind")),
+						NSLOCTEXT("Instruction", "WindSuspicionTitle", "The Wind God's Watch"),
+						NSLOCTEXT("Instruction", "WindSuspicionBody", "The gauge shows your suspicion. If it fills completely, you will awaken from the dream and restart at the latest checkpoint.\n\n- The Wind God watches over the deck.\n- However, while the Wind God unleashes gusts with eyes shut tight, you will not be caught!"),
+						NSLOCTEXT("Instruction", "GotItBtn", "Got it  [E]")
+					);
+				}
+			}
+		}, 0.8f, false);
+	}
 }
 
 void AWindShipDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
