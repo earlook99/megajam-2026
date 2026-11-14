@@ -1,7 +1,9 @@
 #include "Suspicion/SuspicionSubsystem.h"
 #include "Chapter/ChapterClearWatcher.h"
+#include "Story/StoryStateSubsystem.h"
 #include "LittleGod.h"
 #include "HAL/IConsoleManager.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -54,6 +56,25 @@ static FAutoConsoleCommandWithWorldAndArgs GChapterClearCommand(
 		}
 
 		Watcher->ForceClear();
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GStorySetCommand(
+	TEXT("LG.Story.Set"),
+	TEXT("Applies a story effect, e.g. to trigger a puzzle's result without playing it. Same syntax as dialogue effects. ")
+	TEXT("Usage: LG.Story.Set Sun_KidAHome (set) or LG.Story.Set !Sun_KidAHome (clear); several flags can be given."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic([](const TArray<FString>& Args, UWorld* World)
+	{
+		const UGameInstance* GameInstance = (World && World->IsGameWorld()) ? World->GetGameInstance() : nullptr;
+		UStoryStateSubsystem* Story = GameInstance ? GameInstance->GetSubsystem<UStoryStateSubsystem>() : nullptr;
+		if (!Story || Args.Num() == 0)
+		{
+			UE_LOG(LogLittleGod, Warning, TEXT("LG.Story.Set: run it during PIE with an effect, e.g. LG.Story.Set Sun_KidAHome."));
+			return;
+		}
+
+		const FString Effect = FString::Join(Args, TEXT(","));
+		Story->ApplyEffect(Effect);
+		UE_LOG(LogLittleGod, Log, TEXT("LG.Story.Set: applied '%s'."), *Effect);
 	}));
 
 #endif
