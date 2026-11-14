@@ -338,3 +338,60 @@ void UGameSettingsSubsystem::LoadSettings()
 	}
 }
 
+void UGameSettingsSubsystem::PlayButtonClickSound()
+{
+	const UUISettings* UISettings = GetDefault<UUISettings>();
+	if (!UISettings)
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = UISettings->UIButtonClickSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+	}
+}
+
+void UGameSettingsSubsystem::PlayButtonHoverSound()
+{
+	const UUISettings* UISettings = GetDefault<UUISettings>();
+	if (!UISettings)
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = UISettings->UIButtonHoverSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+	}
+}
+
+void UGameSettingsSubsystem::PlayButtonCancelSound()
+{
+	const UUISettings* UISettings = GetDefault<UUISettings>();
+	if (!UISettings)
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = UISettings->UIButtonCancelSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+	}
+}
+
+void UGameSettingsSubsystem::PlayObjectiveCompleteSound()
+{
+	const UUISettings* UISettings = GetDefault<UUISettings>();
+	if (!UISettings)
+	{
+		return;
+	}
+
+	if (USoundBase* Sound = UISettings->UIObjectiveCompleteSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+	}
+}
+
+

@@ -52,6 +52,50 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
 	TSoftObjectPtr<USoundBase> DefaultInteractSound;
 
+	/** UI button click SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIButtonClickSound;
+
+	/** UI button hover / focus SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIButtonHoverSound;
+
+	/** UI cancel / back SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIButtonCancelSound;
+
+	/** Instruction / tutorial popup prompt SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIPopupSound;
+
+	/** UI window / popup / dialogue dismiss and close SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIWindowCloseSound;
+
+	/** Dialogue typewriter character print SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIDialogueTickSound;
+
+	/** Dialogue advance to next sentence SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIDialogueNextSound;
+
+	/** Suspicion rising warning SFX (one-shot fallback). */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UISuspicionWarnSound;
+
+	/** Suspicion continuous tension ambient / drone loop SFX played while being detected. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UISuspicionLoopSound;
+
+	/** Suspicion full / wake-up failure SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UISuspicionBustSound;
+
+	/** Puzzle / objective completion notification SFX. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
+	TSoftObjectPtr<USoundBase> UIObjectiveCompleteSound;
+
 	/** Fallback level name when starting the game if UChapterSettings::ChapterLevelNames is empty. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Navigation")
 	FName FallbackFirstChapterLevelName = TEXT("L_SunTest");

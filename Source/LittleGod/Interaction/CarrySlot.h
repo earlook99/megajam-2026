@@ -110,6 +110,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Story")
 	FString OnRemovedEffect;
 
+	/** Optional sound played when an object is placed in this slot. Falls back to SFX_Action_Place if null. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Audio")
+	TObjectPtr<USoundBase> PlaceSound;
+
 	/** Currently placed object in this slot, if any. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "CarrySlot")
 	TWeakObjectPtr<ACarryableObject> PlacedObject;

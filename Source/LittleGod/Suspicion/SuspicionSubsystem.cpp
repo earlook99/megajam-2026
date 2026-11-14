@@ -2,6 +2,9 @@
 
 #include "Suspicion/SuspicionSubsystem.h"
 #include "Story/StorySequenceSubsystem.h"
+#include "UI/UISettings.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "LittleGod.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -10,6 +13,17 @@
 bool USuspicionSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void USuspicionSubsystem::Deinitialize()
+{
+	if (SuspicionLoopComponent && SuspicionLoopComponent->IsPlaying())
+	{
+		SuspicionLoopComponent->Stop();
+	}
+	SuspicionLoopComponent = nullptr;
+
+	Super::Deinitialize();
 }
 
 void USuspicionSubsystem::AddSuspicion(float Amount)
@@ -84,12 +98,14 @@ void USuspicionSubsystem::RegisterActiveDetector(const UObject* Detector)
 		{
 			LastDecayWorldTime = World->GetTimeSeconds();
 		}
+		UpdateSuspicionLoopAudio();
 	}
 }
 
 void USuspicionSubsystem::UnregisterActiveDetector(const UObject* Detector)
 {
 	ActiveDetectors.Remove(Detector);
+	UpdateSuspicionLoopAudio();
 }
 
 bool USuspicionSubsystem::IsBeingDetected() const
@@ -179,6 +195,7 @@ void USuspicionSubsystem::ApplySuspicionValue(float TargetSuspicion)
 {
 	const bool bWasMaxed = IsMaxSuspicion();
 	const float Clamped = FMath::Clamp(TargetSuspicion, 0.0f, MaxSuspicion);
+	const float PreviousSuspicion = CurrentSuspicion;
 
 	if (!FMath::IsNearlyEqual(CurrentSuspicion, Clamped))
 	{
@@ -192,7 +209,68 @@ void USuspicionSubsystem::ApplySuspicionValue(float TargetSuspicion)
 
 		if (!bWasMaxed)
 		{
+			if (const UUISettings* UISettings = GetDefault<UUISettings>())
+			{
+				if (USoundBase* Sound = UISettings->UISuspicionBustSound.LoadSynchronous())
+				{
+					UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+				}
+			}
 			OnSuspicionMaxed.Broadcast();
+		}
+	}
+
+	UpdateSuspicionLoopAudio();
+}
+
+void USuspicionSubsystem::UpdateSuspicionLoopAudio()
+{
+	const bool bShouldPlay = (IsBeingDetected() || CurrentSuspicion > 0.0f) && !IsSuspicionPaused() && !IsMaxSuspicion();
+
+	if (bShouldPlay)
+	{
+		const UUISettings* UISettings = GetDefault<UUISettings>();
+		if (!UISettings)
+		{
+			return;
+		}
+
+		USoundBase* LoopSound = UISettings->UISuspicionLoopSound.LoadSynchronous();
+		if (!LoopSound)
+		{
+			return;
+		}
+
+		UWorld* World = GetWorld();
+		if (!World)
+		{
+			return;
+		}
+
+		if (!SuspicionLoopComponent || !IsValid(SuspicionLoopComponent))
+		{
+			SuspicionLoopComponent = UGameplayStatics::SpawnSound2D(World, LoopSound, 0.0f, 1.0f, 0.0f, nullptr, true);
+		}
+
+		if (SuspicionLoopComponent)
+		{
+			// Louder volume curve: starts at 1.0 and ramps up to 2.5 as suspicion nears max
+			const float TargetVolume = FMath::Lerp(1.0f, 2.5f, GetSuspicionPercent());
+			if (!SuspicionLoopComponent->IsPlaying())
+			{
+				SuspicionLoopComponent->FadeIn(0.4f, TargetVolume);
+			}
+			else
+			{
+				SuspicionLoopComponent->SetVolumeMultiplier(TargetVolume);
+			}
+		}
+	}
+	else
+	{
+		if (SuspicionLoopComponent && SuspicionLoopComponent->IsPlaying())
+		{
+			SuspicionLoopComponent->FadeOut(0.6f, 0.0f);
 		}
 	}
 }

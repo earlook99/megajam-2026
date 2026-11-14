@@ -6,6 +6,7 @@
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/InteractionComponent.h"
 #include "Story/StoryStateSubsystem.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/GameInstance.h"
@@ -405,6 +406,16 @@ bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApp
 	ReceiveOnItemPlaced(Object, Placer);
 	OnItemPlaced.Broadcast(this, Object, Placer);
 
+	USoundBase* SoundToPlay = PlaceSound;
+	if (!SoundToPlay)
+	{
+		SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+	}
+	if (SoundToPlay)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetActorLocation());
+	}
+
 	return true;
 }
 
@@ -430,6 +441,17 @@ bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bo
 	}
 
 	OnRollablePlaced.Broadcast(this, Object, Placer);
+
+	USoundBase* SoundToPlay = PlaceSound;
+	if (!SoundToPlay)
+	{
+		SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+	}
+	if (SoundToPlay)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetActorLocation());
+	}
+
 	return true;
 }
 

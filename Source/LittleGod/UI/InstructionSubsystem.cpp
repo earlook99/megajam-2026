@@ -104,7 +104,13 @@ bool UInstructionSubsystem::TryShowInstruction(FName InstructionId, const FText&
 	// Optional SFX cue
 	if (const UUISettings* UISettings = GetDefault<UUISettings>())
 	{
-		if (USoundBase* Sound = UISettings->DefaultInteractSound.LoadSynchronous())
+		USoundBase* Sound = UISettings->UIPopupSound.LoadSynchronous();
+		if (!Sound)
+		{
+			Sound = UISettings->DefaultInteractSound.LoadSynchronous();
+		}
+
+		if (Sound)
 		{
 			UGameplayStatics::PlaySound2D(World, Sound);
 		}
@@ -123,6 +129,14 @@ void UInstructionSubsystem::HandlePopupDismissed(FName DismissedInstructionId)
 	if (!World)
 	{
 		return;
+	}
+
+	if (const UUISettings* UISettings = GetDefault<UUISettings>())
+	{
+		if (USoundBase* Sound = UISettings->UIWindowCloseSound.LoadSynchronous())
+		{
+			UGameplayStatics::PlaySound2D(World, Sound);
+		}
 	}
 
 	APlayerController* PC = World->GetFirstPlayerController();

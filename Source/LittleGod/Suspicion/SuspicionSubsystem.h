@@ -7,6 +7,7 @@
 #include "SuspicionSubsystem.generated.h"
 
 class APawn;
+class UAudioComponent;
 
 /** Determines how a watcher evaluates whether an exposed/visible player raises suspicion. */
 UENUM(BlueprintType)
@@ -111,9 +112,11 @@ public:
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+	virtual void Deinitialize() override;
 
 private:
 	void ApplySuspicionValue(float TargetSuspicion);
+	void UpdateSuspicionLoopAudio();
 
 	float CurrentSuspicion = 0.0f;
 	float MaxSuspicion = 100.0f;
@@ -121,5 +124,8 @@ private:
 	double LastDecayWorldTime = -1.0;
 	TSet<TWeakObjectPtr<const UObject>> SafeZoneSources;
 	TSet<TWeakObjectPtr<const UObject>> ActiveDetectors;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> SuspicionLoopComponent = nullptr;
 };
 

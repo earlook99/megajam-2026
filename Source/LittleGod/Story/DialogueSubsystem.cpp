@@ -2,6 +2,8 @@
 #include "DialogueSettings.h"
 #include "StoryStateSubsystem.h"
 #include "LittleGod.h"
+#include "UI/UISettings.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -288,6 +290,15 @@ void UDialogueSubsystem::BroadcastLine(const FDialogueLineRow& Row, FName RowNam
 	CurrentView.Choices = ChoiceLabels;
 
 	SetCursorForChoices(!ChoiceLabels.IsEmpty());
+
+	if (const UUISettings* UISettings = GetDefault<UUISettings>())
+	{
+		if (USoundBase* Sound = UISettings->UIDialogueNextSound.LoadSynchronous())
+		{
+			UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		}
+	}
+
 	OnLineStarted.Broadcast(CurrentView);
 }
 
@@ -472,6 +483,14 @@ void UDialogueSubsystem::EndDialogue()
 	Cleanup();
 	bActive = false;
 	bEnding = false;
+
+	if (const UUISettings* UISettings = GetDefault<UUISettings>())
+	{
+		if (USoundBase* Sound = UISettings->UIWindowCloseSound.LoadSynchronous())
+		{
+			UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		}
+	}
 
 	bBroadcastingEnded = true;
 	OnDialogueEnded.Broadcast();

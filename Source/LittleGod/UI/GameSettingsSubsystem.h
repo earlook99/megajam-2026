@@ -69,6 +69,22 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Settings|Audio")
 	FOnAudioVolumeChangedSignature OnAudioVolumeChanged;
 
+	/** Plays the configured UI button click SFX (from LittleGod UI settings). */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayButtonClickSound();
+
+	/** Plays the configured UI button hover / focus SFX. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayButtonHoverSound();
+
+	/** Plays the configured UI cancel / back SFX. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayButtonCancelSound();
+
+	/** Plays the configured puzzle / objective complete notification SFX. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayObjectiveCompleteSound();
+
 private:
 	void ApplyClassVolume(class USoundMix* SoundMix, class USoundClass* SoundClass, float Volume);
 	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
