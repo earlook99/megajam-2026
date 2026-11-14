@@ -33,6 +33,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Chapter")
 	bool IsChapterCleared() const { return bCleared; }
 
+	/** Runs the clear flow without checking the condition. Does nothing if the chapter is already cleared. */
+	void ForceClear();
+
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

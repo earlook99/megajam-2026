@@ -45,8 +45,19 @@ void AChapterClearWatcher::HandleStateChanged(bool bActive, bool bInstant)
 		return;
 	}
 
+	UE_LOG(LogLittleGod, Log, TEXT("%s: clear condition met (%s)."), *GetName(), *StoryFlag->StateCondition);
+	ForceClear();
+}
+
+void AChapterClearWatcher::ForceClear()
+{
+	if (bCleared)
+	{
+		return;
+	}
+
 	bCleared = true;
-	UE_LOG(LogLittleGod, Log, TEXT("%s: chapter cleared (condition: %s)."), *GetName(), *StoryFlag->StateCondition);
+	UE_LOG(LogLittleGod, Log, TEXT("%s: chapter cleared."), *GetName());
 
 	OnChapterCleared.Broadcast();
 
