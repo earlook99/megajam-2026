@@ -10,6 +10,7 @@ class USceneComponent;
 class UStaticMeshComponent;
 class ASkyWatcher;
 class UCameraShakeBase;
+class UMaterialParameterCollection;
 
 /**
  * Stages of the periodic wind gust cycle.
@@ -197,6 +198,21 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Ship|Rocking|Blow")
 	float BlowingPitchSpeed = 0.85f;
 
+	/**
+	 * How much of the swell slope under the ship turns into deck tilt (1 = deck follows the water surface exactly).
+	 * The long swells of the sea material drive this, so the rocking stays in step with the visible waves.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Ship|Rocking|Swell", meta = (ClampMin = "0.0"))
+	float SwellRockingResponse = 0.5f;
+
+	/** Collection the sea material reads its wave clock from. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Ship|Rocking|Swell")
+	TObjectPtr<UMaterialParameterCollection> SeaParameterCollection;
+
+	/** Scalar parameter in SeaParameterCollection that receives the wave clock in seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Ship|Rocking|Swell")
+	FName SeaTimeParameterName = TEXT("SeaTime");
+
 	// -------------------------------------------------------------------------
 	// Camera Shake
 	// -------------------------------------------------------------------------
@@ -226,6 +242,16 @@ private:
 	UPROPERTY(Transient)
 	FRotator CurrentEnvironmentRotation = FRotator::ZeroRotator;
 
+	/** Wave clock shared with the sea material. Runs on game time, so the sea keeps moving while the routine clock is frozen. */
+	double SeaTime = 0.0;
+
+	/** Swell settings read from TempSeaPlane's material at BeginPlay. Heights stay zero for a sea without swells. */
+	float CalmSwellHeight = 0.0f;
+	float StormSwellHeight = 0.0f;
+	float SeaWaveScale = 1.0f;
+	float SeaWaveSpeed = 1.0f;
+	float SeaWindAngle = 90.0f;
+
 	/** Resolved time in current cycle. */
 	double CurrentCycleTime = 0.0;
 
@@ -237,6 +263,15 @@ private:
 
 	/** Calculates environment tilt and updates EnvironmentRoot rotation. */
 	void UpdateEnvironmentRocking(double ClockTime, float DeltaTime);
+
+	/** Reads the swell parameters from the sea material so the rocking matches the rendered waves. */
+	void CacheSeaSwellParameters();
+
+	/** Advances the wave clock and writes it to SeaParameterCollection. */
+	void UpdateSeaTime(float DeltaTime);
+
+	/** Returns the swell surface slope (dh/dx, dh/dy) at the ship, in EnvironmentRoot space. */
+	FVector2D ComputeSwellSlopeAtShip() const;
 
 	/** Manages active camera shake intensity. */
 	void UpdateCameraShake(float DeltaTime);

@@ -6,9 +6,24 @@
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Camera/CameraShakeBase.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
 #include "Routine/RoutineSubsystem.h"
 #include "Suspicion/SkyWatcher.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace WindSeaSwell
+{
+	// Mirror of the swell entries (indices 4-5) of the wave table in M_WindSea's WindSeaWPO and WindSeaColor
+	// Custom nodes. Keep them in sync, or the deck rocks out of step with the rendered swells.
+	constexpr int32 FirstWaveIndex = 4;
+	constexpr float Lengths[] = { 14000.0f, 9000.0f };
+	constexpr float Weights[] = { 0.6f, 0.4f };
+	constexpr float AngleOffsets[] = { 0.12f, -0.30f };
+	constexpr float PhaseStep = 1.7f;
+	constexpr float Gravity = 980.0f;
+}
 
 AWindShipDirector::AWindShipDirector()
 {
@@ -45,6 +60,8 @@ void AWindShipDirector::BeginPlay()
 		SkyWatcher = Cast<ASkyWatcher>(UGameplayStatics::GetActorOfClass(this, ASkyWatcher::StaticClass()));
 	}
 
+	CacheSeaSwellParameters();
+
 	// Initialize phase
 	const double InitialClock = GetCurrentClockTime();
 	UpdateGustPhase(InitialClock);
@@ -68,6 +85,7 @@ void AWindShipDirector::Tick(float DeltaTime)
 	const double ClockTime = GetCurrentClockTime();
 
 	UpdateGustPhase(ClockTime);
+	UpdateSeaTime(DeltaTime);
 	UpdateEnvironmentRocking(ClockTime, DeltaTime);
 	UpdateCameraShake(DeltaTime);
 
@@ -203,8 +221,15 @@ void AWindShipDirector::UpdateEnvironmentRocking(double ClockTime, float DeltaTi
 	const float GustWaveRoll = BlowingAdditionalRollAngle * CurrentIntensity * FMath::Sin(TimeF * BlowingRollSpeed * TWO_PI + 0.3f);
 	const float GustWavePitch = BlowingAdditionalPitchAngle * CurrentIntensity * FMath::Cos(TimeF * BlowingPitchSpeed * TWO_PI + 1.8f);
 
-	const float TotalRoll = CalmWaveRoll + GustWaveRoll;
-	const float TotalPitch = CalmWavePitch + GustWavePitch;
+	// The deck rides the long swells. The environment turns by the inverse of the deck tilt, so the swell term is
+	// subtracted. Positive dh/dx lifts the bow (+Pitch); positive dh/dy lifts the +Y side, which is -Roll in
+	// Unreal's rotator convention.
+	const FVector2D SwellSlope = ComputeSwellSlopeAtShip();
+	const float SwellDeckPitch = FMath::RadiansToDegrees(FMath::Atan(static_cast<float>(SwellSlope.X))) * SwellRockingResponse;
+	const float SwellDeckRoll = -FMath::RadiansToDegrees(FMath::Atan(static_cast<float>(SwellSlope.Y))) * SwellRockingResponse;
+
+	const float TotalRoll = CalmWaveRoll + GustWaveRoll - SwellDeckRoll;
+	const float TotalPitch = CalmWavePitch + GustWavePitch - SwellDeckPitch;
 
 	CurrentEnvironmentRotation = FRotator(TotalPitch, 0.0f, TotalRoll);
 
@@ -212,6 +237,69 @@ void AWindShipDirector::UpdateEnvironmentRocking(double ClockTime, float DeltaTi
 	{
 		EnvironmentRoot->SetRelativeRotation(CurrentEnvironmentRotation);
 	}
+}
+
+void AWindShipDirector::CacheSeaSwellParameters()
+{
+	CalmSwellHeight = 0.0f;
+	StormSwellHeight = 0.0f;
+
+	const UMaterialInterface* SeaMaterial = TempSeaPlane ? TempSeaPlane->GetMaterial(0) : nullptr;
+	if (!SeaMaterial)
+	{
+		return;
+	}
+
+	auto ReadScalar = [SeaMaterial](FName ParameterName, float& OutValue)
+	{
+		float Value = 0.0f;
+		if (SeaMaterial->GetScalarParameterValue(FMaterialParameterInfo(ParameterName), Value))
+		{
+			OutValue = Value;
+			return true;
+		}
+		return false;
+	};
+
+	// A sea without swell parameters (the engine placeholder plane) leaves the heights at zero, so only the
+	// sine rocking remains.
+	ReadScalar(TEXT("CalmSwellHeight"), CalmSwellHeight);
+	ReadScalar(TEXT("StormSwellHeight"), StormSwellHeight);
+	ReadScalar(TEXT("WaveScale"), SeaWaveScale);
+	ReadScalar(TEXT("WaveSpeed"), SeaWaveSpeed);
+	ReadScalar(TEXT("WindAngle"), SeaWindAngle);
+}
+
+void AWindShipDirector::UpdateSeaTime(float DeltaTime)
+{
+	SeaTime += DeltaTime;
+
+	if (SeaParameterCollection)
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(this, SeaParameterCollection, SeaTimeParameterName, static_cast<float>(SeaTime));
+	}
+}
+
+FVector2D AWindShipDirector::ComputeSwellSlopeAtShip() const
+{
+	// Same amplitude, wavenumber and deep-water dispersion as the material, evaluated at the ship (the local
+	// origin), where the per-wave distance fade is 1. Horizontal Gerstner displacement is ignored, as in the
+	// material's heave term.
+	const double SwellAmp = FMath::Lerp(CalmSwellHeight, StormSwellHeight, CurrentIntensity);
+	const double LengthScale = FMath::Max(SeaWaveScale, 0.01f);
+	const double BaseAngle = FMath::DegreesToRadians(static_cast<double>(SeaWindAngle));
+
+	FVector2D Slope = FVector2D::ZeroVector;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(WindSeaSwell::Lengths); ++Index)
+	{
+		const double K = UE_DOUBLE_TWO_PI / (WindSeaSwell::Lengths[Index] * LengthScale);
+		const double W = FMath::Sqrt(WindSeaSwell::Gravity * K) * SeaWaveSpeed;
+		const double Phase = -W * SeaTime + (WindSeaSwell::FirstWaveIndex + Index) * WindSeaSwell::PhaseStep;
+		const double Angle = BaseAngle + WindSeaSwell::AngleOffsets[Index];
+		const double SlopeAlongWave = SwellAmp * WindSeaSwell::Weights[Index] * K * FMath::Cos(Phase);
+		Slope += FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * SlopeAlongWave;
+	}
+	return Slope;
 }
 
 void AWindShipDirector::UpdateCameraShake(float DeltaTime)
