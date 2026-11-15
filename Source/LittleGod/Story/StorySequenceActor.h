@@ -6,8 +6,40 @@
 
 class UStoryFlagComponent;
 class ULevelSequence;
+class UTexture2D;
+class USoundBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnStorySequenceActorEvent);
+
+/** One illustration slide of a slide show: an image with optional caption text. */
+USTRUCT(BlueprintType)
+struct FStorySlide
+{
+	GENERATED_BODY()
+
+	/** Null = black screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide")
+	TObjectPtr<UTexture2D> Image;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide", meta = (MultiLine = true))
+	FText Caption;
+
+	/** Optional. When set, Caption fades out and this fades in at ChangeSeconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide", meta = (MultiLine = true))
+	FText ChangedCaption;
+
+	/** Seconds after the slide starts when Caption is replaced by ChangedCaption. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide", meta = (ClampMin = "0.0"))
+	float ChangeSeconds = 2.0f;
+
+	/** Seconds the slide is shown, counted from the slide start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide", meta = (ClampMin = "0.1"))
+	float Duration = 4.0f;
+
+	/** Optional. Played 2D at the slide start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide")
+	TObjectPtr<USoundBase> Sound;
+};
 
 UENUM(BlueprintType)
 enum class EStorySequenceEndMode : uint8
@@ -68,6 +100,13 @@ public:
 	/** Seconds after the sequence starts when the caption fades out. At or below the start time = it stays until the sequence releases gameplay. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Caption", meta = (ClampMin = "0.0"))
 	float CaptionEndSeconds = 0.0f;
+
+	/**
+	 * Illustration slides. When non-empty they play instead of Sequence; Sequence and Caption are ignored.
+	 * Player input skips them: a first left click shows a Skip prompt and a second one confirms.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Slides")
+	TArray<FStorySlide> Slides;
 
 	UPROPERTY(BlueprintAssignable, Category = "Story Sequence")
 	FOnStorySequenceActorEvent OnSequenceStarted;

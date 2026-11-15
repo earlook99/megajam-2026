@@ -23,5 +23,9 @@ public:
 	/** Optional title/menu level name used when returning to the title screen. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Chapter")
 	FName TitleLevelName = NAME_None;
+
+	/** Story level visited before the first chapter, between chapters and after the last one. None = go straight to the chapters. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "Chapter")
+	FName StoryLevelName = NAME_None;
 };
 

@@ -3,6 +3,7 @@
 #include "Chapter/ChapterSubsystem.h"
 #include "Chapter/ChapterSettings.h"
 #include "Checkpoint/CheckpointSubsystem.h"
+#include "Story/StoryStateSubsystem.h"
 #include "UI/FadeSubsystem.h"
 #include "LittleGod.h"
 #include "Engine/GameInstance.h"
@@ -135,6 +136,56 @@ bool UChapterSubsystem::TransitionToTitle(bool bClearCheckpoints)
 	}
 
 	return TransitionToLevel(Settings->TitleLevelName, bClearCheckpoints);
+}
+
+FName UChapterSubsystem::GetClearedFlag(FName LevelName)
+{
+	return FName(*FString::Printf(TEXT("ChapterCleared_%s"), *LevelName.ToString()));
+}
+
+bool UChapterSubsystem::StartNewGame()
+{
+	const UChapterSettings* Settings = GetDefault<UChapterSettings>();
+	if (Settings && !Settings->StoryLevelName.IsNone())
+	{
+		return TransitionToLevel(Settings->StoryLevelName, true);
+	}
+
+	return TransitionToChapterByIndex(0);
+}
+
+bool UChapterSubsystem::CompleteCurrentChapter()
+{
+	const int32 CurrentIndex = GetCurrentChapterIndex();
+	if (CurrentIndex != INDEX_NONE)
+	{
+		if (UStoryStateSubsystem* Story = GetGameInstance()->GetSubsystem<UStoryStateSubsystem>())
+		{
+			Story->SetFlag(GetClearedFlag(ChapterLevelNames[CurrentIndex]), true);
+		}
+	}
+
+	const UChapterSettings* Settings = GetDefault<UChapterSettings>();
+	if (Settings && !Settings->StoryLevelName.IsNone())
+	{
+		return TransitionToLevel(Settings->StoryLevelName, true);
+	}
+
+	return HasNextChapter() && TransitionToNextChapter();
+}
+
+bool UChapterSubsystem::ContinueFromStoryLevel()
+{
+	const UStoryStateSubsystem* Story = GetGameInstance()->GetSubsystem<UStoryStateSubsystem>();
+	for (const FName& LevelName : ChapterLevelNames)
+	{
+		if (!Story || !Story->HasFlag(GetClearedFlag(LevelName)))
+		{
+			return TransitionToLevel(LevelName, true);
+		}
+	}
+
+	return TransitionToTitle(true);
 }
 
 void UChapterSubsystem::SetChapterLevelNames(const TArray<FName>& NewChapterLevelNames)

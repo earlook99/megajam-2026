@@ -121,7 +121,7 @@ bool UMenuWidgetBase::TransitionToFirstChapter()
 		return false;
 	}
 
-	if (ChapterSubsystem->TransitionToChapterByIndex(0))
+	if (ChapterSubsystem->StartNewGame())
 	{
 		return true;
 	}

@@ -105,7 +105,8 @@ void ALittleGodGameMode::BeginPlay()
 
 		// Ensure snowman test setup exists for immediate playtesting in test / ThirdPerson levels
 		const FString CurrentMap = World->GetMapName();
-		if (!CurrentMap.Contains(TEXT("MainMenu")) && !CurrentMap.Contains(TEXT("Sun")) && !CurrentMap.Contains(TEXT("Wind")))
+		const bool bIsStoryLevel = ChapterSettings && !ChapterSettings->StoryLevelName.IsNone() && CurrentLevelName == ChapterSettings->StoryLevelName;
+		if (!bIsStoryLevel && !CurrentMap.Contains(TEXT("MainMenu")) && !CurrentMap.Contains(TEXT("Sun")) && !CurrentMap.Contains(TEXT("Wind")))
 		{
 			FTimerHandle SnowmanTestTimerHandle;
 			World->GetTimerManager().SetTimer(SnowmanTestTimerHandle, [World]()

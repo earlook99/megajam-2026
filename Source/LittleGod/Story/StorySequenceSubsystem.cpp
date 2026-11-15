@@ -1,11 +1,16 @@
 #include "StorySequenceSubsystem.h"
 #include "StorySequenceActor.h"
 #include "StoryCaptionWidget.h"
+#include "StorySlideWidget.h"
 #include "DialogueSubsystem.h"
+#include "Chapter/ChapterSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "LittleGod.h"
+#include "Components/InputComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
@@ -50,6 +55,25 @@ void UStorySequenceSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		Dialogue->OnDialogueEnded.AddDynamic(this, &UStorySequenceSubsystem::HandleDialogueEnded);
 		BoundDialogue = Dialogue;
 	}
+
+	// The level change fades the camera, which is drawn under screen widgets, so a held slide has to fade itself.
+	if (const UGameInstance* GameInstance = InWorld.GetGameInstance())
+	{
+		if (UChapterSubsystem* Chapter = GameInstance->GetSubsystem<UChapterSubsystem>())
+		{
+			Chapter->OnChapterTransitionStarted.AddDynamic(this, &UStorySequenceSubsystem::HandleChapterTransitionStarted);
+			BoundChapter = Chapter;
+		}
+	}
+}
+
+void UStorySequenceSubsystem::HandleChapterTransitionStarted(FName TargetLevelName)
+{
+	const UChapterSubsystem* Chapter = BoundChapter.Get();
+	if (SlideWidget && Chapter)
+	{
+		SlideWidget->FadeOutForTransition(Chapter->GetTransitionFadeDuration());
+	}
 }
 
 void UStorySequenceSubsystem::Deinitialize()
@@ -64,6 +88,12 @@ void UStorySequenceSubsystem::Deinitialize()
 		Dialogue->OnDialogueEnded.RemoveDynamic(this, &UStorySequenceSubsystem::HandleDialogueEnded);
 	}
 	BoundDialogue.Reset();
+
+	if (UChapterSubsystem* Chapter = BoundChapter.Get())
+	{
+		Chapter->OnChapterTransitionStarted.RemoveDynamic(this, &UStorySequenceSubsystem::HandleChapterTransitionStarted);
+	}
+	BoundChapter.Reset();
 
 	Abandon();
 	Queue.Reset();
@@ -131,7 +161,7 @@ void UStorySequenceSubsystem::HandleActorEndPlay(AStorySequenceActor* Actor)
 void UStorySequenceSubsystem::ReleaseOrphaned()
 {
 	// The player may have finished or been handed over in the meantime and released already.
-	if (!ActivePlayer || ActiveActor)
+	if (!HasActive() || ActiveActor)
 	{
 		return;
 	}
@@ -174,7 +204,7 @@ void UStorySequenceSubsystem::TryStartNext()
 	{
 		return;
 	}
-	if (ActivePlayer && !bHeld)
+	if (HasActive() && !bHeld)
 	{
 		return;
 	}
@@ -188,7 +218,7 @@ void UStorySequenceSubsystem::TryStartNext()
 			continue;
 		}
 
-		if (ActivePlayer)
+		if (HasActive())
 		{
 			Release();
 		}
@@ -205,8 +235,19 @@ void UStorySequenceSubsystem::FinishWithoutPlaying(AStorySequenceActor* Actor)
 	ScheduleTryStartNext();
 }
 
+bool UStorySequenceSubsystem::HasPendingSequences() const
+{
+	return Queue.Num() > 0 || bTryStartScheduled || (HasActive() && !bHeld);
+}
+
 void UStorySequenceSubsystem::Start(AStorySequenceActor* Actor)
 {
+	if (Actor->Slides.Num() > 0)
+	{
+		StartSlides(Actor);
+		return;
+	}
+
 	if (!Actor->Sequence)
 	{
 		UE_LOG(LogLittleGod, Warning, TEXT("%s: story sequence has no Sequence asset; finishing immediately."), *Actor->GetName());
@@ -247,6 +288,17 @@ void UStorySequenceSubsystem::Start(AStorySequenceActor* Actor)
 
 	DisablePlayerInput();
 
+	HideActorsOf(Actor);
+
+	// Before Play, which can finish and release a zero-length sequence on the spot.
+	StartCaption(Actor);
+
+	Actor->NotifySequenceStarted();
+	Player->Play();
+}
+
+void UStorySequenceSubsystem::HideActorsOf(const AStorySequenceActor* Actor)
+{
 	HiddenActors.Reset();
 	for (AActor* Hidden : Actor->ActorsToHide)
 	{
@@ -258,12 +310,116 @@ void UStorySequenceSubsystem::Start(AStorySequenceActor* Actor)
 			Hidden->SetActorHiddenInGame(true);
 		}
 	}
+}
 
-	// Before Play, which can finish and release a zero-length sequence on the spot.
-	StartCaption(Actor);
+void UStorySequenceSubsystem::StartSlides(AStorySequenceActor* Actor)
+{
+	if (Actor->Sequence || !Actor->Caption.IsEmpty())
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("%s: Slides are set, so Sequence and Caption are ignored."), *Actor->GetName());
+	}
+
+	APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0);
+	UStorySlideWidget* Widget = PC ? CreateWidget<UStorySlideWidget>(PC, UStorySlideWidget::StaticClass()) : nullptr;
+	if (!Widget)
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("%s: could not create the slide widget (%s); finishing immediately."), *Actor->GetName(), PC ? TEXT("widget creation failed") : TEXT("no player controller"));
+		FinishWithoutPlaying(Actor);
+		return;
+	}
+
+	ActiveActor = Actor;
+	SlideWidget = Widget;
+	ActiveEndMode = Actor->EndMode;
+	bHeld = false;
+
+	DisablePlayerInput();
+	HideActorsOf(Actor);
+
+	Widget->OnFinished = [WeakThis = TWeakObjectPtr<UStorySequenceSubsystem>(this), WeakWidget = TWeakObjectPtr<UStorySlideWidget>(Widget)]()
+	{
+		// The widget calls this from its own tick, so the handling waits for the next tick before anything is removed.
+		UStorySequenceSubsystem* Subsystem = WeakThis.Get();
+		UWorld* World = Subsystem ? Subsystem->GetWorld() : nullptr;
+		if (!World)
+		{
+			return;
+		}
+		World->GetTimerManager().SetTimerForNextTick([WeakThis, WeakWidget]()
+		{
+			if (UStorySequenceSubsystem* Subsystem = WeakThis.Get())
+			{
+				Subsystem->HandleSlidesFinished(WeakWidget.Get());
+			}
+		});
+	};
+
+	Widget->AddToPlayerScreen(CaptionZOrder);
+	PushSkipInput(PC);
 
 	Actor->NotifySequenceStarted();
-	Player->Play();
+	Widget->Play(Actor->Slides, Actor->EndMode == EStorySequenceEndMode::HoldLastFrame);
+}
+
+void UStorySequenceSubsystem::HandleSlidesFinished(UStorySlideWidget* Finished)
+{
+	if (!Finished || Finished != SlideWidget)
+	{
+		return;
+	}
+
+	PopSkipInput();
+
+	if (IsWorldTearingDown())
+	{
+		Abandon();
+		return;
+	}
+
+	if (ActiveEndMode == EStorySequenceEndMode::ReturnToGameplay)
+	{
+		CompleteAsReturned();
+		return;
+	}
+
+	bHeld = true;
+	if (AStorySequenceActor* Actor = ActiveActor)
+	{
+		Actor->NotifySequenceFinished();
+	}
+	ScheduleTryStartNext();
+}
+
+void UStorySequenceSubsystem::HandleSkipPressed()
+{
+	if (SlideWidget && !SlideWidget->IsFinished())
+	{
+		SlideWidget->RequestSkipInput();
+	}
+}
+
+void UStorySequenceSubsystem::PushSkipInput(APlayerController* PC)
+{
+	PopSkipInput();
+
+	SkipInput = NewObject<UInputComponent>(PC, NAME_None, RF_Transient);
+	SkipInput->bBlockInput = false;
+	SkipInput->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &UStorySequenceSubsystem::HandleSkipPressed);
+	PC->PushInputComponent(SkipInput);
+	SkipInputPC = PC;
+}
+
+void UStorySequenceSubsystem::PopSkipInput()
+{
+	if (SkipInput)
+	{
+		if (APlayerController* PC = SkipInputPC.Get())
+		{
+			PC->PopInputComponent(SkipInput);
+		}
+	}
+	SkipInput = nullptr;
+	SkipInputPC.Reset();
 }
 
 void UStorySequenceSubsystem::StartCaption(const AStorySequenceActor* Actor)
@@ -414,13 +570,23 @@ void UStorySequenceSubsystem::Release()
 	APawn* Pawn = WeakPawn.Get();
 	TArray<FHiddenActor> Hidden = MoveTemp(HiddenActors);
 
+	UStorySlideWidget* Slides = SlideWidget;
+
 	ActiveActor = nullptr;
 	ActivePlayer = nullptr;
 	ActiveSequenceActor = nullptr;
+	SlideWidget = nullptr;
 	bHeld = false;
 	HiddenActors.Reset();
 
 	ClearCaption();
+
+	PopSkipInput();
+	if (Slides)
+	{
+		Slides->OnFinished = nullptr;
+		Slides->RemoveFromParent();
+	}
 
 	if (Player)
 	{
@@ -475,9 +641,16 @@ void UStorySequenceSubsystem::Abandon()
 		ActivePlayer->OnFinished.RemoveDynamic(this, &UStorySequenceSubsystem::HandlePlayerFinished);
 		ActivePlayer->OnStop.RemoveDynamic(this, &UStorySequenceSubsystem::HandlePlayerStopped);
 	}
+	if (SlideWidget)
+	{
+		SlideWidget->OnFinished = nullptr;
+	}
+	// The input component belongs to the controller; it is only popped while the controller is still alive.
+	PopSkipInput();
 	ActiveActor = nullptr;
 	ActivePlayer = nullptr;
 	ActiveSequenceActor = nullptr;
+	SlideWidget = nullptr;
 	bHeld = false;
 	WeakPC.Reset();
 	WeakPawn.Reset();

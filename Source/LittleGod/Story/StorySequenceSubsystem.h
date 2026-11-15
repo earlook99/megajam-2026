@@ -8,7 +8,10 @@
 class ALevelSequenceActor;
 class ULevelSequencePlayer;
 class UDialogueSubsystem;
+class UChapterSubsystem;
 class UStoryCaptionWidget;
+class UStorySlideWidget;
+class UInputComponent;
 class APawn;
 class APlayerController;
 
@@ -16,6 +19,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnStorySequenceEnded);
 
 /**
  * Plays AStorySequenceActor sequences one at a time and freezes gameplay while one runs, like a dialogue does.
+ * Actors with Slides play an illustration slide show on screen instead of a level sequence; both kinds share the queue and the end modes.
  * Requests are queued; a sequence that holds its last frame is released when the next one starts.
  */
 UCLASS()
@@ -28,9 +32,15 @@ public:
 	/** True while a dialogue is active, a story sequence is playing or held on its last frame, or the level is being left. */
 	static bool IsStoryTimeFrozen(const UWorld* World);
 
-	/** True while a sequence is playing or held at its last frame. */
+	/** True while a sequence or slide show is playing or held at its last frame. */
 	UFUNCTION(BlueprintPure, Category="Story")
-	bool IsSequenceActive() const { return ActivePlayer != nullptr; }
+	bool IsSequenceActive() const { return HasActive(); }
+
+	/**
+	 * True while more story content is still to come: a request is queued or about to be looked at,
+	 * or a sequence or slide show is playing. One held on its last frame does not count.
+	 */
+	bool HasPendingSequences() const;
 
 	/**
 	 * Freezes story time and disables the player's input until the level unloads, e.g. once the chapter is cleared.
@@ -71,6 +81,9 @@ private:
 	void HandleDialogueEnded();
 
 	UFUNCTION()
+	void HandleChapterTransitionStarted(FName TargetLevelName);
+
+	UFUNCTION()
 	void HandlePlayerFinished();
 
 	UFUNCTION()
@@ -86,6 +99,16 @@ private:
 	void Abandon();
 	bool IsWorldTearingDown() const;
 	void DisablePlayerInput();
+
+	/** True while a sequence player or a slide widget is the active story content. */
+	bool HasActive() const { return ActivePlayer != nullptr || SlideWidget != nullptr; }
+
+	void HideActorsOf(const AStorySequenceActor* Actor);
+	void StartSlides(AStorySequenceActor* Actor);
+	void HandleSlidesFinished(UStorySlideWidget* Finished);
+	void HandleSkipPressed();
+	void PushSkipInput(APlayerController* PC);
+	void PopSkipInput();
 
 	void StartCaption(const AStorySequenceActor* Actor);
 	void ShowCaption();
@@ -119,5 +142,15 @@ private:
 	FTimerHandle CaptionShowTimer;
 	FTimerHandle CaptionHideTimer;
 
+	/** The active slide show. Removed when it releases gameplay; stays on screen while held. */
+	UPROPERTY()
+	TObjectPtr<UStorySlideWidget> SlideWidget;
+
+	/** Pushed on the player controller while a slide show can still be skipped. */
+	UPROPERTY()
+	TObjectPtr<UInputComponent> SkipInput;
+	TWeakObjectPtr<APlayerController> SkipInputPC;
+
 	TWeakObjectPtr<UDialogueSubsystem> BoundDialogue;
+	TWeakObjectPtr<UChapterSubsystem> BoundChapter;
 };

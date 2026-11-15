@@ -56,6 +56,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Chapter")
 	FName GetNextChapterLevelName() const;
 
+	/** Story flag set when the chapter level LevelName is cleared. */
+	UFUNCTION(BlueprintPure, Category = "Chapter")
+	static FName GetClearedFlag(FName LevelName);
+
+	/** Starts the game: the story level if StoryLevelName is configured, otherwise the first chapter. */
+	UFUNCTION(BlueprintCallable, Category = "Chapter")
+	bool StartNewGame();
+
+	/** Marks the current chapter cleared, then goes to the story level, or to the next chapter when no story level is configured. */
+	UFUNCTION(BlueprintCallable, Category = "Chapter")
+	bool CompleteCurrentChapter();
+
+	/** Called by the story level when its slides are done: goes to the first chapter that is not cleared yet, or to the title when all are. */
+	UFUNCTION(BlueprintCallable, Category = "Chapter")
+	bool ContinueFromStoryLevel();
+
 	/** Broadcast right before OpenLevel is called for a chapter/level transition. */
 	UPROPERTY(BlueprintAssignable, Category = "Chapter")
 	FOnChapterTransitionStartedSignature OnChapterTransitionStarted;

@@ -84,11 +84,11 @@ void AChapterClearWatcher::ForceClear()
 
 	const UGameInstance* GameInstance = GetGameInstance();
 	UChapterSubsystem* Chapter = GameInstance ? GameInstance->GetSubsystem<UChapterSubsystem>() : nullptr;
-	if (Chapter && Chapter->HasNextChapter())
+	if (Chapter)
 	{
 		if (TransitionDelay <= 0.0f)
 		{
-			Chapter->TransitionToNextChapter();
+			Chapter->CompleteCurrentChapter();
 		}
 		else if (UWorld* World = GetWorld())
 		{
@@ -98,7 +98,7 @@ void AChapterClearWatcher::ForceClear()
 				{
 					if (IsValid(Chapter))
 					{
-						Chapter->TransitionToNextChapter();
+						Chapter->CompleteCurrentChapter();
 					}
 				},
 				TransitionDelay,
