@@ -13,6 +13,7 @@ class UStoryStateSubsystem;
 
 /**
  * Makes its owner walk to tagged lure actors near it, one after another, and apply a flag effect when it reaches home.
+ * A lure someone carries makes the owner follow the carrier until it is put down.
  * Takes movement control from the owner's URoutineComponent while following lures. Owner must be an ACharacter possessed by an AAIController.
  */
 UCLASS(ClassGroup=(Routine), meta=(BlueprintSpawnableComponent))
@@ -35,6 +36,17 @@ public:
 	/** Acceptance radius of the move to a lure. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lure")
 	float ArriveRadius = 80.f;
+
+	/** While someone carries a lure, the NPC follows the carrier and stays within this distance (2D) of them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lure")
+	float FollowDistance = 150.f;
+
+	/**
+	 * When the routine takes back over, it walks at its own normal pace (never below this) instead of sprinting to catch up,
+	 * and catch-up moves at this speed, until it is back on its route. 0 = no limit.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lure")
+	float ReturnWalkSpeed = 150.f;
 
 	/** Seconds the NPC stays at a reached lure before looking for the next. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lure")
@@ -83,7 +95,9 @@ private:
 	{
 		Idle,
 		Approaching,
-		Sniffing
+		Sniffing,
+		/** Following whoever carries Target. */
+		Following
 	};
 
 	struct FVisitedLure
@@ -96,7 +110,10 @@ private:
 	bool RefreshActive();
 	bool CheckHome();
 	void SelectNext();
+	/** Walks to a lure on the ground, or follows its carrier if it is held. */
 	bool BeginApproach(AActor* Lure);
+	/** Moves towards whoever carries Lure. Returns true if a move is now in progress. */
+	bool IssueFollowMove(AActor* Lure);
 	void StartSniff(AActor* Lure);
 	/** Stops our own move, hands control back to the routine and goes Idle. */
 	void Release(const TCHAR* Reason);
@@ -105,8 +122,9 @@ private:
 	void SetState(EState NewState, const TCHAR* Detail);
 
 	AActor* FindNearestLure() const;
-	/** Held lures belong to the carry system (attached to the carrier) and must not be targeted. */
+	/** A held lure is attached to its carrier; the NPC follows the carrier instead of walking to the lure. */
 	static bool IsHeld(const AActor* Lure);
+	static AActor* GetCarrier(const AActor* Lure);
 	bool IsVisited(const AActor* Lure) const;
 	void RecordVisited(AActor* Lure);
 

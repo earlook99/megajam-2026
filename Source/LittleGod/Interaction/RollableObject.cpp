@@ -316,7 +316,9 @@ bool ARollableObject::StartRolling(AActor* Roller)
 
 	RollerActor = Roller;
 	bIsRolling = true;
-	if (MagicGlowLight)
+	// The glow is the player's magic; NPC routines also roll objects and must not show it.
+	const APawn* RollerPawn = Cast<APawn>(Roller);
+	if (MagicGlowLight && RollerPawn && RollerPawn->IsPlayerControlled())
 	{
 		MagicGlowLight->SetVisibility(true);
 	}
@@ -698,8 +700,7 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	const FVector RollerVel2D(RollerVel.X, RollerVel.Y, 0.0f);
 	const bool bIsBackingUp = FVector::DotProduct(RollerVel2D, RollerForward) < -5.0f;
 
-	// Keep the target hold point safely in front of the character capsule
-	const float EffectiveHoldDistance = FMath::Max(ForwardHoldDistance, CapsuleRadius + RollingRadius + 15.0f);
+	const float EffectiveHoldDistance = GetHoldDistance(Roller);
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RollableGroundTrace), false, this);
 	QueryParams.AddIgnoredActor(Roller);
@@ -1485,6 +1486,11 @@ bool ARollableObject::CanInteract_Implementation(AActor* Interactor) const
 	}
 	else
 	{
+		// A light object can still be rolled by an NPC routine; it cannot be picked up from its roller.
+		if (bIsRolling)
+		{
+			return false;
+		}
 		if (!bIsCarried)
 		{
 			const UInteractionComponent* InterComp = Interactor->FindComponentByClass<UInteractionComponent>();
@@ -1508,6 +1514,18 @@ FText ARollableObject::GetInteractPromptText_Implementation() const
 		return bIsRolling ? StopRollPromptText : RollPromptText;
 	}
 	return bIsCarried ? DropPromptText : PickUpPromptText;
+}
+
+float ARollableObject::GetHoldDistance(const AActor* Roller) const
+{
+	float CapsuleRadius = 42.0f;
+	const ACharacter* RollerChar = Cast<ACharacter>(Roller);
+	if (const UCapsuleComponent* Capsule = RollerChar ? RollerChar->GetCapsuleComponent() : nullptr)
+	{
+		CapsuleRadius = Capsule->GetScaledCapsuleRadius();
+	}
+	// Keep the hold point safely in front of the character capsule.
+	return FMath::Max(ForwardHoldDistance, CapsuleRadius + RollingRadius + 15.0f);
 }
 
 void ARollableObject::SetRollingRadius(float NewRadius)

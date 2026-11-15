@@ -13,6 +13,7 @@ class UAnimMontage;
 class ACharacter;
 class AAIController;
 class UStoryStateSubsystem;
+class ARollableObject;
 
 /**
  * Makes its owner follow a data-driven daily routine. Owner must be an ACharacter possessed by an AAIController.
@@ -59,6 +60,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Routine")
 	float FollowDistance = 150.f;
 
+	/** Roll takes the nearest free rollable object within this distance (2D) of the NPC when the step starts. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Routine", meta=(ClampMin="0.0"))
+	float RollSearchRadius = 500.f;
+
+	/** Roll starts pushing once the NPC faces the Target within this angle (degrees). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Routine", meta=(ClampMin="0.0"))
+	float RollFacingTolerance = 10.f;
+
 	UFUNCTION(BlueprintPure, Category="Routine")
 	FName GetCurrentRoutineName() const { return CurrentRoutine; }
 
@@ -73,9 +82,12 @@ public:
 	/**
 	 * Another system takes over movement while suspended: no steps run, no moves are issued, no step effects are applied.
 	 * Independent of SetFrozen, which stops movement and animation. Resuming re-selects the routine from the current clock.
+	 * ResumeSpeedCap > 0 makes an NPC led away walk back instead of sprinting to catch up with its schedule: MoveTo walks at
+	 * the routine's own pace for that leg (at least ResumeSpeedCap), catch-up and Follow moves at ResumeSpeedCap, until the
+	 * NPC is back on schedule or a routine move arrives.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Routine")
-	void SetSuspended(bool bInSuspended);
+	void SetSuspended(bool bInSuspended, float ResumeSpeedCap = 0.f);
 
 	UFUNCTION(BlueprintPure, Category="Routine")
 	bool IsSuspended() const { return bSuspended; }
@@ -87,7 +99,8 @@ public:
 
 	/**
 	 * The NPC speaking in a dialogue: while frozen, its routine and movement stay paused but it keeps animating.
-	 * Its facing before the dialogue is restored once the routine resumes an in-place step (Act or Wait).
+	 * Its facing before the dialogue is restored once the routine resumes an in-place step (Act, Wait, or a Roll step without
+	 * an object). An NPC rolling an object lets go of it where it is when the dialogue starts.
 	 */
 	void SetTalking(bool bInTalking);
 
@@ -119,6 +132,10 @@ private:
 	 * Returns true if a move is now in progress.
 	 */
 	bool IssueMove(const FVector& Dest, double Remaining);
+	/** Speed the current step's leg is normally walked at: previous step's Target to this one over the step, 0 if unknown. */
+	float GetRoutePace();
+	/** Speed limited by SpeedCap (moves without a schedule to keep: catch-up and Follow). */
+	float CapSpeed(float Speed) const { return SpeedCap > 0.f ? FMath::Min(Speed, SpeedCap) : Speed; }
 
 	/** Moves to the goal actor with MaxWalkSpeed, ending within FollowDistance. Returns true if a move is now in progress. */
 	bool IssueFollowMove(AActor* Goal);
@@ -138,6 +155,24 @@ private:
 	AAIController* GetAIController() const;
 	UStoryStateSubsystem* GetStory() const;
 	bool IsStepMontagePlaying() const;
+	/** Plays StepMontage looping until the step stops it. Returns false if a callback destroyed this NPC. */
+	bool PlayStepMontage();
+	void StopStepMontage();
+
+	/** Nearest rollable object within RollSearchRadius that nobody rolls, carries or has placed. */
+	ARollableObject* FindRollObject() const;
+	/** Roll's Doing phase: turn to face the Target, push the object to it, then let it go. */
+	void TickRoll(float DeltaTime);
+	/** Lets go of the object this NPC rolls, if any. Can fire callbacks that destroy this NPC. */
+	void StopOwnRoll();
+	/**
+	 * Walks to the spot behind the object (on the far side from the Target), round it if the straight way passes through it,
+	 * and enters CatchUp if the move was issued. Clears RollObject if the object already lies at the Target.
+	 * Returns false if a callback destroyed this NPC.
+	 */
+	bool IssueRollApproach(ARollableObject* Object);
+	/** Where Roll's catch-up currently walks to: the next waypoint round the object, else RollApproach. */
+	FVector GetRollMoveDest() const;
 
 	bool bReselect = true;
 	bool bWarnedSetup = false;
@@ -177,11 +212,24 @@ private:
 	TObjectPtr<UAnimMontage> StepMontage;
 
 	TWeakObjectPtr<AActor> StepTarget;
+
+	/** Object the current Roll step pushes; set while it is reachable, cleared once the roll is over or lost. */
+	TWeakObjectPtr<ARollableObject> RollObject;
+	/** Where Roll's catch-up walks to: behind the object, on the far side from the Target. */
+	FVector RollApproach = FVector::ZeroVector;
+	/** Waypoints still to walk round the object before RollApproach. */
+	TArray<FVector> RollWaypoints;
+	/** Times this step walked back behind the object after a catch-up ended elsewhere. */
+	int32 RollApproachAttempts = 0;
+	/** StartRolling succeeded with this NPC as the roller. */
+	bool bRolling = false;
 	TMap<FName, TWeakObjectPtr<AActor>> TargetCache;
 	TSet<FName> WarnedTargets;
 	TSet<TObjectKey<UAnimMontage>> WarnedRootMotionMontages;
 
 	bool bSuspended = false;
+	/** Walk speed limit from SetSuspended's ResumeSpeedCap; 0 = none. Cleared once back on schedule or a routine move arrives. */
+	float SpeedCap = 0.f;
 	bool bFrozen = false;
 	bool bTalking = false;
 	bool bRestoreYaw = false;

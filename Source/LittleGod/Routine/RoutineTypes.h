@@ -16,7 +16,9 @@ enum class ERoutineAction : uint8
 	Act,
 	LookAt,
 	Wait,
-	Follow
+	Follow,
+	/** Rolls the nearest free ARollableObject (within URoutineComponent::RollSearchRadius) to the Target. */
+	Roll
 };
 
 /** One routine of an NPC (table "routines", imported from CSV). Row name = routine id. */
@@ -64,11 +66,11 @@ struct FRoutineStepRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	ERoutineAction Action = ERoutineAction::Wait;
 
-	/** Actor tag of the target actor. Required by MoveTo, LookAt and Follow, optional for Act and Wait. */
+	/** Actor tag of the target actor. Required by MoveTo, LookAt, Follow and Roll (where the object is rolled to), optional for Act and Wait. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FName Target;
 
-	/** Required by Act. */
+	/** Required by Act. Optional for Roll, where it loops while the NPC rolls the object. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	TSoftObjectPtr<UAnimMontage> Montage;
 

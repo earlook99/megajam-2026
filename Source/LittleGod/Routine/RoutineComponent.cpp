@@ -6,6 +6,7 @@
 #include "NavigationData.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
@@ -14,6 +15,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Audio/FootstepComponent.h"
+#include "Interaction/RollableObject.h"
 
 namespace
 {
@@ -22,6 +24,9 @@ namespace
 	constexpr double ReissueInterval = 0.5;
 	constexpr double MinReissueRemaining = 0.2;
 	constexpr int32 MaxReissues = 5;
+	/** Gap kept between the NPC's capsule and a rollable object when Roll walks round it. Waypoints count as reached within
+	 * AcceptanceRadius, so this must be well above it. */
+	constexpr float RollPassMargin = 30.f;
 	/** Follow re-issues its move only once the target is this much farther than FollowDistance, so it does not stutter at the edge. */
 	constexpr float FollowRepathHysteresis = 50.f;
 
@@ -159,13 +164,14 @@ void URoutineComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	StepEnd = 0.0;
 	CurrentRoutine = NAME_None;
 	Steps.Reset();
+	SpeedCap = 0.f;
 	bMovePaused = false;
 	bMovePending = false;
 	bReselect = true;
 	Super::EndPlay(EndPlayReason);
 }
 
-void URoutineComponent::SetSuspended(bool bInSuspended)
+void URoutineComponent::SetSuspended(bool bInSuspended, float ResumeSpeedCap)
 {
 	if (bSuspended == bInSuspended)
 	{
@@ -175,10 +181,12 @@ void URoutineComponent::SetSuspended(bool bInSuspended)
 
 	if (bSuspended)
 	{
+		SpeedCap = 0.f;
 		EndStep();
 	}
 	else
 	{
+		SpeedCap = FMath::Max(ResumeSpeedCap, 0.f);
 		MarkReselectRoutine();
 	}
 }
@@ -250,6 +258,27 @@ void URoutineComponent::SetTalking(bool bInTalking)
 		RestoreYaw = Owner->GetActorRotation().Yaw;
 	}
 	bRestoreYaw = !bTalking && Owner;
+
+	// The NPC turns to the speaker and the held object would swing round with it, so let go of it where it is.
+	if (bTalking && bRolling)
+	{
+		StopOwnRoll();
+		if (!HasBegunPlay())
+		{
+			return;
+		}
+		StopOwnMove();
+		if (!HasBegunPlay())
+		{
+			return;
+		}
+		bMoveIssued = false;
+		StopStepMontage();
+		if (!HasBegunPlay())
+		{
+			return;
+		}
+	}
 
 	if (!bFrozen || !Owner)
 	{
@@ -554,7 +583,7 @@ bool URoutineComponent::IssueMove(const FVector& Dest, double Remaining)
 
 	if (Remaining <= 0.0)
 	{
-		Movement->MaxWalkSpeed = MaxWalkSpeed;
+		Movement->MaxWalkSpeed = CapSpeed(MaxWalkSpeed);
 		return true;
 	}
 
@@ -572,10 +601,41 @@ bool URoutineComponent::IssueMove(const FVector& Dest, double Remaining)
 		}
 	}
 
-	const float Speed = FMath::Clamp(PathLength / static_cast<float>(FMath::Max(Remaining, 0.1)), MinWalkSpeed, MaxWalkSpeed);
+	float Speed = FMath::Clamp(PathLength / static_cast<float>(FMath::Max(Remaining, 0.1)), MinWalkSpeed, MaxWalkSpeed);
+	if (SpeedCap > 0.f)
+	{
+		// Resumed after being led away: walk at the routine's own pace (never below the cap) instead of sprinting to make up
+		// the lost time. Once a leg fits in that pace the NPC is back on schedule and the cap is done.
+		const float Limit = FMath::Max(SpeedCap, GetRoutePace());
+		if (Speed <= Limit)
+		{
+			SpeedCap = 0.f;
+		}
+		else
+		{
+			Speed = Limit;
+		}
+	}
 	Movement->MaxWalkSpeed = Speed;
 	UE_LOG(LogRoutine, Log, TEXT("%s: move path length %.1f, remaining %.2fs, speed %.1f"), *NpcId.ToString(), PathLength, Remaining, Speed);
 	return true;
+}
+
+float URoutineComponent::GetRoutePace()
+{
+	if (!Steps.IsValidIndex(StepIndex) || Steps.Num() < 2)
+	{
+		return 0.f;
+	}
+	const int32 Previous = (StepIndex + Steps.Num() - 1) % Steps.Num();
+	const AActor* From = ResolveTarget(Steps[Previous].Target);
+	const AActor* To = StepTarget.Get();
+	const double Duration = StepEnd - StepStart;
+	if (!From || !To || Duration <= 0.0)
+	{
+		return 0.f;
+	}
+	return FMath::Clamp(static_cast<float>(FVector::Dist(From->GetActorLocation(), To->GetActorLocation()) / Duration), MinWalkSpeed, MaxWalkSpeed);
 }
 
 bool URoutineComponent::IssueFollowMove(AActor* Goal)
@@ -615,7 +675,7 @@ bool URoutineComponent::IssueFollowMove(AActor* Goal)
 
 	if (UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement())
 	{
-		Movement->MaxWalkSpeed = MaxWalkSpeed;
+		Movement->MaxWalkSpeed = CapSpeed(MaxWalkSpeed);
 	}
 	return true;
 }
@@ -704,6 +764,10 @@ void URoutineComponent::HandleMoveFinished(FAIRequestID RequestId, const FPathFo
 	// Partial paths finish as Success, so Success never re-issues. Only record here; the delegate fires from inside engine code.
 	switch (Result.Code)
 	{
+	case EPathFollowingResult::Success:
+		// Back on its route: the resume speed limit has done its job.
+		SpeedCap = 0.f;
+		break;
 	case EPathFollowingResult::Blocked:
 	case EPathFollowingResult::OffPath:
 	case EPathFollowingResult::Aborted:
@@ -749,7 +813,9 @@ void URoutineComponent::ProcessPendingMove(double ClockTime)
 	bMovePending = false;
 	UE_LOG(LogRoutine, Log, TEXT("%s: step %d move ended early (%s); re-issue %d/%d, %.2fs left."), *NpcId.ToString(), StepIndex,
 		*StaticEnum<EPathFollowingResult::Type>()->GetNameStringByValue(PendingResult), ReissueCount, MaxReissues, Remaining);
-	const bool bIssued = IssueMove(Target->GetActorLocation(), bRoutineMove ? Remaining : 0.0);
+	// Roll catches up to the spot behind its object, not to the Target it rolls the object to.
+	const FVector Dest = Steps[StepIndex].Action == ERoutineAction::Roll ? GetRollMoveDest() : Target->GetActorLocation();
+	const bool bIssued = IssueMove(Dest, bRoutineMove ? Remaining : 0.0);
 	if (HasBegunPlay())
 	{
 		bMoveIssued = bIssued;
@@ -773,6 +839,10 @@ void URoutineComponent::StartStep(int32 Index, double AbsStart, double AbsEnd, d
 	bFollowGaveUp = false;
 	StepMontage = nullptr;
 	StepPhase = EStepPhase::Doing;
+	RollObject.Reset();
+	RollWaypoints.Reset();
+	RollApproachAttempts = 0;
+	bRolling = false;
 
 	// Copy what is needed: IssueMove can fire callbacks that destroy this NPC and reset Steps.
 	const ERoutineAction Action = Steps[Index].Action;
@@ -838,6 +908,25 @@ void URoutineComponent::StartStep(int32 Index, double AbsStart, double AbsEnd, d
 			if (HasBegunPlay())
 			{
 				bMoveIssued = bIssued;
+			}
+		}
+		break;
+
+	case ERoutineAction::Roll:
+		StepMontage = Steps[Index].Montage.LoadSynchronous();
+		if (Target)
+		{
+			if (ARollableObject* Object = FindRollObject())
+			{
+				RollObject = Object;
+				if (!IssueRollApproach(Object))
+				{
+					return;
+				}
+			}
+			else
+			{
+				UE_LOG(LogRoutine, Log, TEXT("%s: step %d has no free rollable object within %.0f; waiting."), *NpcId.ToString(), Index, RollSearchRadius);
 			}
 		}
 		break;
@@ -908,7 +997,9 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 	// (LookAt, moving, catching up) take over instead.
 	if (bRestoreYaw)
 	{
-		if ((Action == ERoutineAction::Act || Action == ERoutineAction::Wait) && StepPhase == EStepPhase::Doing)
+		// A Roll step whose object was let go for the dialogue stands in place like Wait.
+		const bool bInPlace = Action == ERoutineAction::Act || Action == ERoutineAction::Wait || (Action == ERoutineAction::Roll && !RollObject.IsValid());
+		if (bInPlace && StepPhase == EStepPhase::Doing)
 		{
 			FRotator Rotation = Character->GetActorRotation();
 			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, RestoreYaw, TurnRateDegrees * DeltaTime);
@@ -926,6 +1017,7 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 	case ERoutineAction::MoveTo:
 	case ERoutineAction::Wait:
 	case ERoutineAction::Act:
+	case ERoutineAction::Roll:
 		if (StepPhase == EStepPhase::CatchUp)
 		{
 			AAIController* Controller = GetAIController();
@@ -942,6 +1034,26 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 			// (or one still running after the target vanished) also blocks the step until it ends.
 			if (!Controller || (!bMovePending && Controller->GetMoveStatus() == EPathFollowingStatus::Idle))
 			{
+				// Another system took the NPC's movement over this step; like Act and Wait, nothing may take it back.
+				if (Action == ERoutineAction::Roll && bYielded)
+				{
+					RollObject.Reset();
+				}
+				// Roll walks around its object through waypoints before the spot behind it.
+				if (Action == ERoutineAction::Roll && RollObject.IsValid() && !RollWaypoints.IsEmpty())
+				{
+					RollWaypoints.RemoveAt(0);
+					const bool bIssued = IssueMove(GetRollMoveDest(), 0.0);
+					if (!HasBegunPlay() || !Steps.IsValidIndex(StepIndex))
+					{
+						return;
+					}
+					bMoveIssued = bIssued;
+					if (bIssued)
+					{
+						break;
+					}
+				}
 				StepPhase = EStepPhase::Doing;
 				const int32 EffectStepIndex = StepIndex;
 				ApplyStepEffect();
@@ -953,34 +1065,14 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 		}
 		if (StepPhase == EStepPhase::Doing && Action == ERoutineAction::Act && StepMontage && !IsStepMontagePlaying())
 		{
-			Character->PlayAnimMontage(StepMontage);
-			// OnMontageStarted fires synchronously and may destroy this NPC.
-			if (!HasBegunPlay())
+			if (!PlayStepMontage())
 			{
 				return;
 			}
-			// Act is an in-place action. IsPlayingRootMotion reflects the AnimBP's root motion mode, and the root motion
-			// montage instance must be this step's montage, so this only warns when it really moves the NPC off its target
-			// (it drifts further on every replay).
-			const USkeletalMeshComponent* Mesh = Character->GetMesh();
-			UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
-			// Loop the last section back to the first so the montage repeats until the step stops it. Replaying it on end
-			// would auto blend out 0.25 s before the end and blend back in, dipping into the idle pose on every repeat.
-			const int32 NumSections = StepMontage->GetNumSections();
-			if (AnimInstance && NumSections > 0 && AnimInstance->Montage_IsPlaying(StepMontage))
-			{
-				AnimInstance->Montage_SetNextSection(StepMontage->GetSectionName(NumSections - 1), StepMontage->GetSectionName(0), StepMontage);
-			}
-			const FAnimMontageInstance* RootMotionInstance = AnimInstance ? AnimInstance->GetRootMotionMontageInstance() : nullptr;
-			if (RootMotionInstance && RootMotionInstance->Montage == StepMontage && Mesh->IsPlayingRootMotion())
-			{
-				bool bAlreadyWarned = false;
-				WarnedRootMotionMontages.Add(StepMontage, &bAlreadyWarned);
-				if (!bAlreadyWarned)
-				{
-					UE_LOG(LogRoutine, Warning, TEXT("%s: Act montage %s applies root motion; Act expects an in-place animation."), *NpcId.ToString(), *GetPathNameSafe(StepMontage));
-				}
-			}
+		}
+		if (StepPhase == EStepPhase::Doing && Action == ERoutineAction::Roll)
+		{
+			TickRoll(DeltaTime);
 		}
 		break;
 
@@ -1049,6 +1141,13 @@ void URoutineComponent::EndStep(bool bStopMontage)
 		return;
 	}
 
+	StopOwnRoll();
+	// OnRollEnded listeners may have destroyed this NPC; its EndPlay already ended the step.
+	if (!Steps.IsValidIndex(StepIndex))
+	{
+		return;
+	}
+
 	if (bMoveIssued)
 	{
 		StopOwnMove();
@@ -1059,18 +1158,309 @@ void URoutineComponent::EndStep(bool bStopMontage)
 		}
 	}
 	bMovePending = false;
-	if (StepMontage && bStopMontage)
+	if (bStopMontage)
 	{
-		const ACharacter* Character = GetCharacter();
-		const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
-		if (UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr)
-		{
-			AnimInstance->Montage_Stop(MontageBlendOutTime, StepMontage);
-		}
+		StopStepMontage();
 	}
 
 	bMoveIssued = false;
 	StepMontage = nullptr;
 	StepTarget.Reset();
 	StepIndex = INDEX_NONE;
+}
+
+bool URoutineComponent::PlayStepMontage()
+{
+	ACharacter* Character = GetCharacter();
+	if (!Character || !StepMontage)
+	{
+		return true;
+	}
+	Character->PlayAnimMontage(StepMontage);
+	// OnMontageStarted fires synchronously and may destroy this NPC.
+	if (!HasBegunPlay() || !StepMontage)
+	{
+		return false;
+	}
+	// Act and Roll expect an in-place animation. IsPlayingRootMotion reflects the AnimBP's root motion mode, and the root motion
+	// montage instance must be this step's montage, so this only warns when it really moves the NPC off its target
+	// (it drifts further on every replay).
+	const USkeletalMeshComponent* Mesh = Character->GetMesh();
+	UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	// Loop the last section back to the first so the montage repeats until the step stops it. Replaying it on end
+	// would auto blend out 0.25 s before the end and blend back in, dipping into the idle pose on every repeat.
+	const int32 NumSections = StepMontage->GetNumSections();
+	if (AnimInstance && NumSections > 0 && AnimInstance->Montage_IsPlaying(StepMontage))
+	{
+		AnimInstance->Montage_SetNextSection(StepMontage->GetSectionName(NumSections - 1), StepMontage->GetSectionName(0), StepMontage);
+	}
+	const FAnimMontageInstance* RootMotionInstance = AnimInstance ? AnimInstance->GetRootMotionMontageInstance() : nullptr;
+	if (RootMotionInstance && RootMotionInstance->Montage == StepMontage && Mesh->IsPlayingRootMotion())
+	{
+		bool bAlreadyWarned = false;
+		WarnedRootMotionMontages.Add(StepMontage, &bAlreadyWarned);
+		if (!bAlreadyWarned)
+		{
+			UE_LOG(LogRoutine, Warning, TEXT("%s: step montage %s applies root motion; Act and Roll expect an in-place animation."), *NpcId.ToString(), *GetPathNameSafe(StepMontage));
+		}
+	}
+	return true;
+}
+
+void URoutineComponent::StopStepMontage()
+{
+	const ACharacter* Character = GetCharacter();
+	const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+	UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	if (AnimInstance && StepMontage)
+	{
+		AnimInstance->Montage_Stop(MontageBlendOutTime, StepMontage);
+	}
+}
+
+ARollableObject* URoutineComponent::FindRollObject() const
+{
+	const ACharacter* Character = GetCharacter();
+	UWorld* World = GetWorld();
+	if (!Character || !World)
+	{
+		return nullptr;
+	}
+
+	ARollableObject* Best = nullptr;
+	float BestDistSq = FMath::Square(RollSearchRadius);
+	const FVector From = Character->GetActorLocation();
+	for (TActorIterator<ARollableObject> It(World); It; ++It)
+	{
+		ARollableObject* Object = *It;
+		if (!IsValid(Object) || Object->IsRolling() || Object->IsCarried() || Object->IsFixed() || Object->GetCurrentSlot())
+		{
+			continue;
+		}
+		const float DistSq = FVector::DistSquared2D(From, Object->GetActorLocation());
+		if (DistSq <= BestDistSq)
+		{
+			Best = Object;
+			BestDistSq = DistSq;
+		}
+	}
+	return Best;
+}
+
+void URoutineComponent::TickRoll(float DeltaTime)
+{
+	ARollableObject* Object = RollObject.Get();
+	ACharacter* Character = GetCharacter();
+	const AActor* Target = StepTarget.Get();
+	if (!Character)
+	{
+		return;
+	}
+	if (!Object)
+	{
+		// The object was destroyed while the NPC pushed it.
+		if (bRolling)
+		{
+			bRolling = false;
+			StopOwnMove();
+			if (HasBegunPlay() && Steps.IsValidIndex(StepIndex))
+			{
+				StopStepMontage();
+			}
+		}
+		return;
+	}
+
+	if (!bRolling)
+	{
+		// The player (or a slot) may have taken the object while the NPC walked around it, or another system the NPC's movement.
+		if (!Target || bYielded || Object->IsRolling() || Object->IsCarried() || Object->IsFixed() || Object->GetCurrentSlot())
+		{
+			RollObject.Reset();
+			return;
+		}
+		const FVector ToTarget = (Target->GetActorLocation() - Object->GetActorLocation()).GetSafeNormal2D();
+		if (ToTarget.IsNearlyZero())
+		{
+			RollObject.Reset();
+			return;
+		}
+
+		// The catch-up can end short of the spot behind the object (blocked, partial path, out of re-issues), or the object was
+		// bumped meanwhile. Only push from behind it; StartRolling from afar would drag the object through the NPC.
+		const FVector Behind = Object->GetActorLocation() - ToTarget * Object->GetHoldDistance(Character);
+		if (FVector::Dist2D(Character->GetActorLocation(), Behind) > PositionTolerance)
+		{
+			if (RollApproachAttempts >= MaxReissues)
+			{
+				UE_LOG(LogRoutine, Warning, TEXT("%s: step %d could not get behind %s after %d attempts; giving up for this step."),
+					*NpcId.ToString(), StepIndex, *GetNameSafe(Object), RollApproachAttempts);
+				RollObject.Reset();
+				return;
+			}
+			++RollApproachAttempts;
+			if (IssueRollApproach(Object) && !bMoveIssued)
+			{
+				// No move could be issued; retrying every tick would only repeat the failure.
+				RollObject.Reset();
+			}
+			return;
+		}
+
+		// The object rolls ahead of the roller's facing, so face the Target before pushing.
+		const float GoalYaw = ToTarget.Rotation().Yaw;
+		FRotator Rotation = Character->GetActorRotation();
+		Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, GoalYaw, TurnRateDegrees * DeltaTime);
+		Character->SetActorRotation(Rotation);
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Rotation.Yaw, GoalYaw)) > RollFacingTolerance)
+		{
+			return;
+		}
+
+		const FVector Dest = Target->GetActorLocation() - ToTarget * Object->GetHoldDistance(Character);
+		// Set first: OnRollStarted listeners run synchronously and may end this step, and EndStep must then let go of the object.
+		// If they destroy this NPC, the object lets go once its roller is gone.
+		bRolling = true;
+		if (!Object->StartRolling(Character))
+		{
+			if (HasBegunPlay())
+			{
+				bRolling = false;
+				RollObject.Reset();
+			}
+			return;
+		}
+		if (!HasBegunPlay() || !Steps.IsValidIndex(StepIndex) || !bRolling)
+		{
+			return;
+		}
+
+		const bool bIssued = IssueMove(Dest, 0.0);
+		if (!HasBegunPlay() || !Steps.IsValidIndex(StepIndex))
+		{
+			return;
+		}
+		bMoveIssued = bIssued;
+		if (!bIssued)
+		{
+			StopOwnRoll();
+			return;
+		}
+		// IssueMove set the routine's walk speed; push at the object's own rolling speed instead.
+		if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+		{
+			Movement->MaxWalkSpeed = Object->GetRollMaxWalkSpeed();
+		}
+		PlayStepMontage();
+		return;
+	}
+
+	// The object let go by itself (it fell off a ledge, dropped behind or was placed in a slot).
+	if (!Object->IsRolling() || Object->GetRollerActor() != Character)
+	{
+		bRolling = false;
+		RollObject.Reset();
+		StopOwnMove();
+		if (HasBegunPlay() && Steps.IsValidIndex(StepIndex))
+		{
+			StopStepMontage();
+		}
+		return;
+	}
+
+	// The push move finished (arrived or blocked), or another system took the NPC's movement over: let go of the object where it is.
+	const AAIController* Controller = GetAIController();
+	if (bYielded || (!ActiveMoveId.IsValid() && !bMovePending && (!Controller || Controller->GetMoveStatus() == EPathFollowingStatus::Idle)))
+	{
+		StopOwnRoll();
+		if (HasBegunPlay() && Steps.IsValidIndex(StepIndex))
+		{
+			StopStepMontage();
+		}
+		return;
+	}
+
+	// Something else (e.g. a talk montage) stopped the push montage; keep it looping while the NPC pushes, like Act.
+	if (StepMontage && !IsStepMontagePlaying())
+	{
+		PlayStepMontage();
+	}
+}
+
+bool URoutineComponent::IssueRollApproach(ARollableObject* Object)
+{
+	RollWaypoints.Reset();
+	const ACharacter* Character = GetCharacter();
+	const AActor* Target = StepTarget.Get();
+	if (!Character || !Target || !Object)
+	{
+		RollObject.Reset();
+		return true;
+	}
+	const FVector ObjectLocation = Object->GetActorLocation();
+	const FVector ToTarget = (Target->GetActorLocation() - ObjectLocation).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero() || FVector::Dist2D(ObjectLocation, Target->GetActorLocation()) <= PositionTolerance)
+	{
+		RollObject.Reset();
+		return true;
+	}
+	const float Hold = Object->GetHoldDistance(Character);
+	RollApproach = ObjectLocation - ToTarget * Hold;
+
+	// The navmesh is static and does not know where the object lies now. If the straight walk to the spot behind it would
+	// pass through it, go round it on the NPC's side: out sideways, along it, then in behind it. The sideways legs stay at
+	// least their along-distance from the object (Hold for the last one), the long leg at Clearance.
+	const float CapsuleRadius = Character->GetCapsuleComponent() ? Character->GetCapsuleComponent()->GetScaledCapsuleRadius() : 42.f;
+	const float Clearance = CapsuleRadius + Object->GetRollingRadius() + RollPassMargin;
+	const FVector From = Character->GetActorLocation();
+	const FVector Flat(1.f, 1.f, 0.f);
+	// Detour only when the walk would touch the object. This stays below Hold (GetHoldDistance keeps 15 cm), so ending at
+	// RollApproach alone never triggers it.
+	const float Contact = CapsuleRadius + Object->GetRollingRadius() + 5.f;
+	if (FMath::PointDistToSegment(ObjectLocation * Flat, From * Flat, RollApproach * Flat) < Contact)
+	{
+		FVector Side = FVector::CrossProduct(FVector::UpVector, ToTarget);
+		if (FVector::DotProduct(From - ObjectLocation, Side) < 0.f)
+		{
+			Side = -Side;
+		}
+		const float Along = FVector::DotProduct(From - ObjectLocation, ToTarget);
+		const float Lateral = FVector::DotProduct(From - ObjectLocation, Side);
+		const FVector Out = ObjectLocation + ToTarget * Along + Side * FMath::Max(Lateral, Clearance);
+		if (FVector::Dist2D(From, Out) > AcceptanceRadius)
+		{
+			RollWaypoints.Add(Out);
+		}
+		RollWaypoints.Add(ObjectLocation - ToTarget * Hold + Side * Clearance);
+	}
+
+	const bool bIssued = IssueMove(GetRollMoveDest(), 0.0);
+	if (!HasBegunPlay())
+	{
+		return false;
+	}
+	bMoveIssued = bIssued;
+	if (bIssued)
+	{
+		StepPhase = EStepPhase::CatchUp;
+	}
+	return true;
+}
+
+FVector URoutineComponent::GetRollMoveDest() const
+{
+	return RollWaypoints.IsEmpty() ? RollApproach : RollWaypoints[0];
+}
+
+void URoutineComponent::StopOwnRoll()
+{
+	ARollableObject* Object = RollObject.Get();
+	const bool bWasRolling = bRolling;
+	bRolling = false;
+	RollObject.Reset();
+	if (bWasRolling && Object && Object->IsRolling() && Object->GetRollerActor() == GetOwner())
+	{
+		// Intentional release: the object stops where it is instead of carrying the push's momentum on.
+		Object->StopRolling(true);
+	}
 }

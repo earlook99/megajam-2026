@@ -15,6 +15,12 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogLureFollower, Log, All);
 
+namespace
+{
+	/** Following re-issues its move only once the carrier is this much farther than FollowDistance, so it does not stutter at the edge. */
+	constexpr float FollowRepathHysteresis = 50.f;
+}
+
 ULureFollowerComponent::ULureFollowerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -182,7 +188,16 @@ void ULureFollowerComponent::Scan()
 				bMoveFailed = true;
 			}
 		}
-		if (bMoveFailed)
+		if (Lure && IsHeld(Lure))
+		{
+			// Picked up on the way: follow whoever carries it. A move that ended meanwhile does not make it a lure to skip.
+			bMoveFailed = false;
+			if (!BeginApproach(Lure) && HasBegunPlay())
+			{
+				SelectNext();
+			}
+		}
+		else if (bMoveFailed)
 		{
 			bMoveFailed = false;
 			if (Lure)
@@ -192,13 +207,21 @@ void ULureFollowerComponent::Scan()
 			}
 			SelectNext();
 		}
-		else if (!Lure || IsHeld(Lure) || FVector::Dist(Lure->GetActorLocation(), TargetLocation) > VisitedMoveTolerance)
+		else if (!Lure || FVector::Dist(Lure->GetActorLocation(), TargetLocation) > VisitedMoveTolerance)
 		{
 			SelectNext();
 		}
 		else if (FVector::Dist2D(GetOwner()->GetActorLocation(), Lure->GetActorLocation()) <= ArriveRadius)
 		{
 			StartSniff(Lure);
+		}
+		else if (!MoveId.IsValid())
+		{
+			// The move ended while the lure was briefly carried and it was put back down nearby: walk to it again.
+			if (!BeginApproach(Lure) && HasBegunPlay())
+			{
+				SelectNext();
+			}
 		}
 		break;
 	}
@@ -209,6 +232,44 @@ void ULureFollowerComponent::Scan()
 			SelectNext();
 		}
 		break;
+
+	case EState::Following:
+	{
+		AActor* Lure = Target.Get();
+		if (MoveId.IsValid())
+		{
+			const AAIController* Controller = GetAIController();
+			const UPathFollowingComponent* PathFollowing = Controller ? Controller->GetPathFollowingComponent() : nullptr;
+			if (!PathFollowing || PathFollowing->GetStatus() == EPathFollowingStatus::Idle
+				|| PathFollowing->GetCurrentRequestId().GetID() != MoveId.GetID())
+			{
+				MoveId = FAIRequestID::InvalidRequest;
+			}
+		}
+		// A failed follow move is simply tried again below while the lure is still carried.
+		bMoveFailed = false;
+		if (!Lure)
+		{
+			SelectNext();
+		}
+		else if (!IsHeld(Lure))
+		{
+			// Put down: go to it, even if it landed beyond SenseRadius while the NPC lagged behind.
+			if (!BeginApproach(Lure) && HasBegunPlay())
+			{
+				SelectNext();
+			}
+		}
+		else if (!MoveId.IsValid())
+		{
+			const AActor* Carrier = GetCarrier(Lure);
+			if (Carrier && FVector::Dist2D(GetOwner()->GetActorLocation(), Carrier->GetActorLocation()) > FollowDistance + FollowRepathHysteresis)
+			{
+				IssueFollowMove(Lure);
+			}
+		}
+		break;
+	}
 	}
 }
 
@@ -254,6 +315,12 @@ bool ULureFollowerComponent::IsHeld(const AActor* Lure)
 	return Carryable && Carryable->IsCarried();
 }
 
+AActor* ULureFollowerComponent::GetCarrier(const AActor* Lure)
+{
+	const ACarryableObject* Carryable = Cast<ACarryableObject>(Lure);
+	return Carryable && Carryable->IsCarried() ? Carryable->GetCarrierActor() : nullptr;
+}
+
 bool ULureFollowerComponent::IsVisited(const AActor* Lure) const
 {
 	for (const FVisitedLure& Entry : Visited)
@@ -289,7 +356,7 @@ AActor* ULureFollowerComponent::FindNearestLure() const
 	for (TActorIterator<ACarryableObject> It(GetWorld()); It; ++It)
 	{
 		ACarryableObject* Lure = *It;
-		if (Lure->GetItemTag() != LureTag || IsHeld(Lure) || IsVisited(Lure))
+		if (Lure->GetItemTag() != LureTag || IsVisited(Lure))
 		{
 			continue;
 		}
@@ -356,6 +423,22 @@ bool ULureFollowerComponent::BeginApproach(AActor* Lure)
 		RoutineComponent->SetSuspended(true);
 	}
 
+	if (IsHeld(Lure))
+	{
+		// Following never fails here: a move that cannot be issued now is retried by Scan while the lure stays carried.
+		StopOwnMove();
+		if (!HasBegunPlay())
+		{
+			return false;
+		}
+		Target = Lure;
+		TargetLocation = Lure->GetActorLocation();
+		bMoveFailed = false;
+		SetState(EState::Following, *GetNameSafe(Lure));
+		IssueFollowMove(Lure);
+		return HasBegunPlay();
+	}
+
 	if (FVector::Dist2D(GetOwner()->GetActorLocation(), Lure->GetActorLocation()) <= ArriveRadius)
 	{
 		StartSniff(Lure);
@@ -413,6 +496,48 @@ bool ULureFollowerComponent::BeginApproach(AActor* Lure)
 	return true;
 }
 
+bool ULureFollowerComponent::IssueFollowMove(AActor* Lure)
+{
+	AAIController* Controller = GetAIController();
+	AActor* Carrier = GetCarrier(Lure);
+	if (!Controller || !Carrier || FVector::Dist2D(GetOwner()->GetActorLocation(), Carrier->GetActorLocation()) <= FollowDistance)
+	{
+		return false;
+	}
+
+	EnsureFinishedBound();
+
+	// See BeginApproach: the id must be dropped before RequestMove aborts the previous request.
+	MoveId = FAIRequestID::InvalidRequest;
+	bMoveFailed = false;
+
+	FAIMoveRequest MoveRequest(Carrier);
+	MoveRequest.SetUsePathfinding(true);
+	MoveRequest.SetAllowPartialPath(true);
+	MoveRequest.SetNavigationFilter(Controller->GetDefaultNavigationFilterClass());
+	MoveRequest.SetAcceptanceRadius(FollowDistance);
+	MoveRequest.SetReachTestIncludesAgentRadius(false);
+	MoveRequest.SetReachTestIncludesGoalRadius(false);
+	MoveRequest.SetCanStrafe(false);
+
+	const FPathFollowingRequestResult Result = Controller->MoveTo(MoveRequest);
+	if (!HasBegunPlay() || Result.Code != EPathFollowingRequestResult::RequestSuccessful)
+	{
+		return false;
+	}
+	MoveId = Result.MoveId;
+
+	// Same pace as walking to a lure on the ground.
+	if (const URoutineComponent* RoutineForSpeed = Routine.Get())
+	{
+		if (UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement())
+		{
+			Movement->MaxWalkSpeed = RoutineForSpeed->MaxWalkSpeed;
+		}
+	}
+	return true;
+}
+
 void ULureFollowerComponent::StartSniff(AActor* Lure)
 {
 	StopOwnMove();
@@ -445,7 +570,8 @@ void ULureFollowerComponent::Release(const TCHAR* Reason)
 		bSuspendedRoutine = false;
 		if (URoutineComponent* RoutineComponent = Routine.Get())
 		{
-			RoutineComponent->SetSuspended(false);
+			// The NPC walks back to its routine instead of sprinting to catch up with the schedule.
+			RoutineComponent->SetSuspended(false, ReturnWalkSpeed);
 		}
 	}
 	SetState(EState::Idle, Reason);
@@ -471,7 +597,7 @@ void ULureFollowerComponent::SetState(EState NewState, const TCHAR* Detail)
 	{
 		return;
 	}
-	static const TCHAR* const Names[] = { TEXT("Idle"), TEXT("Approaching"), TEXT("Sniffing") };
+	static const TCHAR* const Names[] = { TEXT("Idle"), TEXT("Approaching"), TEXT("Sniffing"), TEXT("Following") };
 	UE_LOG(LogLureFollower, Log, TEXT("%s: %s -> %s (%s)"), *GetNameSafe(GetOwner()), Names[static_cast<int32>(State)], Names[static_cast<int32>(NewState)], Detail);
 	State = NewState;
 }
@@ -516,7 +642,7 @@ void ULureFollowerComponent::HandleMoveFinished(FAIRequestID RequestId, const FP
 		return;
 	}
 	MoveId = FAIRequestID::InvalidRequest;
-	if (State != EState::Approaching)
+	if (State != EState::Approaching && State != EState::Following)
 	{
 		return;
 	}
@@ -528,11 +654,19 @@ void ULureFollowerComponent::HandleMoveFinished(FAIRequestID RequestId, const FP
 		bMoveFailed = false;
 		SetState(EState::Idle, TEXT("move replaced by another request"));
 	}
+	else if (State == EState::Following)
+	{
+		// Reached the carrier or lost the path; Scan moves on again once the carrier walks off.
+	}
 	else if (Result.IsSuccess())
 	{
 		if (AActor* Lure = Target.Get())
 		{
-			StartSniff(Lure);
+			// Reaching a lure that was picked up on the way is not a sniff; Scan switches to following its carrier.
+			if (!IsHeld(Lure))
+			{
+				StartSniff(Lure);
+			}
 		}
 		else
 		{

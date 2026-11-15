@@ -369,6 +369,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Rolling")
 	float GetRollingRadius() const { return RollingRadius; }
 
+	/** Distance in front of the roller at which the object is held while it rolls (clears the roller's capsule). */
+	float GetHoldDistance(const AActor* Roller) const;
+
+	/** Walk speed a character rolling this object is limited to. */
+	float GetRollMaxWalkSpeed() const { return RollMaxWalkSpeed; }
+
 	UFUNCTION(BlueprintCallable, Category = "Rolling")
 	void SetRollingRadius(float NewRadius);
 

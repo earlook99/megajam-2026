@@ -17,9 +17,10 @@ void FRoutineStepRow::OnPostDataImport(const UDataTable* InDataTable, const FNam
 		OutCollectedImportProblems.Add(FString::Printf(TEXT("Row '%s': Start must be >= 0."), *InRowName.ToString()));
 	}
 
-	if ((Action == ERoutineAction::MoveTo || Action == ERoutineAction::LookAt || Action == ERoutineAction::Follow) && Target.IsNone())
+	if ((Action == ERoutineAction::MoveTo || Action == ERoutineAction::LookAt || Action == ERoutineAction::Follow || Action == ERoutineAction::Roll)
+		&& Target.IsNone())
 	{
-		OutCollectedImportProblems.Add(FString::Printf(TEXT("Row '%s': MoveTo, LookAt and Follow require a Target."), *InRowName.ToString()));
+		OutCollectedImportProblems.Add(FString::Printf(TEXT("Row '%s': MoveTo, LookAt, Follow and Roll require a Target."), *InRowName.ToString()));
 	}
 
 	if (Action == ERoutineAction::Act && Montage.IsNull())
