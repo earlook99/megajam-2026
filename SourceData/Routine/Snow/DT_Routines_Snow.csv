@@ -1,4 +1,12 @@
 Name,Npc,Condition,Priority,Cycle,Offset
 R_SnowK1_Push,SnowKid1,,0,40,0
+R_SnowK1_GatherBody,SnowKid1,"Snow_BodyPlaced,!Snow_BodySeen",1,40,0
+R_SnowK1_Help,SnowKid1,Snow_BodySeen,2,40,0
+R_SnowK1_GatherHead,SnowKid1,"Snow_HeadPlaced,!Snow_HeadSeen",3,40,0
+R_SnowK1_Search,SnowKid1,Snow_HeadSeen,4,30,0
 R_SnowK2_Push,SnowKid2,,0,40,20
+R_SnowK2_GatherBody,SnowKid2,"Snow_BodyPlaced,!Snow_BodySeen",1,40,0
+R_SnowK2_GatherHead,SnowKid2,"Snow_HeadPlaced,!Snow_HeadSeen",3,40,0
+R_SnowK2_Search,SnowKid2,Snow_HeadSeen,4,30,0
 R_SnowK3_Watch,SnowKid3,,0,40,0
+R_SnowK3_Wait,SnowKid3,Snow_HeadSeen,1,24,0
