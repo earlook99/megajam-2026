@@ -34,4 +34,8 @@ public:
 	/** Looping gesture the NPC that started a dialogue plays while it lasts; the one whose skeleton matches the NPC's mesh is used. */
 	UPROPERTY(Config, EditAnywhere, Category="Dialogue")
 	TArray<TSoftObjectPtr<UAnimMontage>> TalkMontages;
+
+	/** Default maximum distance (in cm) from the player to show speech bubbles overhead. Configurable in Project Settings -> Game -> Dialogue. */
+	UPROPERTY(Config, EditAnywhere, Category="Dialogue|SpeechBubble", meta=(ClampMin="100.0"))
+	float DefaultBubbleMaxVisibleDistance = 1400.0f;
 };

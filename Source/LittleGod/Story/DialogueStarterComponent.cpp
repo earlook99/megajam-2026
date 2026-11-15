@@ -5,6 +5,9 @@
 #include "StorySequenceSubsystem.h"
 #include "Interaction/InteractableComponent.h"
 #include "Routine/RoutineComponent.h"
+#include "UI/SpeechBubbleWidget.h"
+#include "Components/WidgetComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "LittleGod.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -29,6 +32,14 @@ void UDialogueStarterComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (const UDialogueSettings* Settings = GetDefault<UDialogueSettings>())
+	{
+		if (BubbleMaxVisibleDistance <= 0.0f || FMath::IsNearlyEqual(BubbleMaxVisibleDistance, 1400.0f))
+		{
+			BubbleMaxVisibleDistance = Settings->DefaultBubbleMaxVisibleDistance;
+		}
+	}
+
 	AActor* Owner = GetOwner();
 	UInteractableComponent* Interactable = Owner ? Owner->FindComponentByClass<UInteractableComponent>() : nullptr;
 	if (Interactable)
@@ -49,33 +60,80 @@ void UDialogueStarterComponent::BeginPlay()
 		BoundDialogue = Dialogue;
 	}
 
-	if (AutoStartCondition.IsEmpty())
-	{
-		return;
-	}
-
 	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
 	UStoryStateSubsystem* Story = GameInstance ? GameInstance->GetSubsystem<UStoryStateSubsystem>() : nullptr;
-	if (!Story)
+	if (Story)
 	{
-		UE_LOG(LogLittleGod, Warning, TEXT("%s: StoryStateSubsystem not found; AutoStartCondition is ignored."), *GetNameSafe(Owner));
-		return;
+		Story->OnFlagChanged.AddDynamic(this, &UDialogueStarterComponent::HandleFlagChanged);
+		BoundStory = Story;
+	}
+	else
+	{
+		UE_LOG(LogLittleGod, Warning, TEXT("%s: StoryStateSubsystem not found."), *GetNameSafe(Owner));
 	}
 
-	Story->OnFlagChanged.AddDynamic(this, &UDialogueStarterComponent::HandleFlagChanged);
-	BoundStory = Story;
-	if (UStorySequenceSubsystem* Sequences = World->GetSubsystem<UStorySequenceSubsystem>())
+	if (Owner)
 	{
-		Sequences->OnSequenceEnded.AddDynamic(this, &UDialogueStarterComponent::HandleSequenceEnded);
-		BoundSequences = Sequences;
+		// Non-character actors (interactable props, barrels, etc.) default to speech bubble disabled
+		if (Cast<ACharacter>(Owner) == nullptr)
+		{
+			bShowSpeechBubble = false;
+		}
+
+		BubbleWidgetComponent = NewObject<UWidgetComponent>(Owner, TEXT("SpeechBubbleWidget"));
+		if (BubbleWidgetComponent)
+		{
+			float OffsetZ = BubbleVerticalOffset;
+			if (const ACharacter* Char = Cast<ACharacter>(Owner))
+			{
+				if (const UCapsuleComponent* Capsule = Char->GetCapsuleComponent())
+				{
+					OffsetZ = Capsule->GetScaledCapsuleHalfHeight() + 35.0f;
+				}
+			}
+
+			BubbleWidgetComponent->SetWidgetSpace(EWidgetSpace::Screen);
+			BubbleWidgetComponent->SetDrawSize(FVector2D(56.0f, 42.0f));
+			BubbleWidgetComponent->SetPivot(FVector2D(0.5f, 0.5f));
+			BubbleWidgetComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			BubbleWidgetComponent->SetRelativeLocation(FVector(0.0f, 0.0f, OffsetZ));
+
+			UClass* ClassToUse = BubbleWidgetClass ? BubbleWidgetClass.Get() : USpeechBubbleWidget::StaticClass();
+			BubbleWidgetComponent->SetWidgetClass(ClassToUse);
+			BubbleWidgetComponent->RegisterComponent();
+
+			if (USceneComponent* Root = Owner->GetRootComponent())
+			{
+				BubbleWidgetComponent->AttachToComponent(Root, FAttachmentTransformRules::KeepRelativeTransform);
+			}
+
+			BubbleWidgetComponent->InitWidget();
+			BubbleWidgetComponent->SetVisibility(false);
+		}
 	}
 
-	bAutoConditionHeld = Story->EvaluateCondition(AutoStartCondition);
-	if (bAutoConditionHeld)
+	if (World && bShowSpeechBubble)
 	{
-		bAutoStartPending = true;
-		ScheduleTryAutoStart();
+		World->GetTimerManager().SetTimer(BubbleDistanceTimerHandle, this, &UDialogueStarterComponent::CheckBubbleDistanceAndOcclusion, 0.15f, true);
 	}
+
+	if (!AutoStartCondition.IsEmpty() && Story)
+	{
+		if (UStorySequenceSubsystem* Sequences = World->GetSubsystem<UStorySequenceSubsystem>())
+		{
+			Sequences->OnSequenceEnded.AddDynamic(this, &UDialogueStarterComponent::HandleSequenceEnded);
+			BoundSequences = Sequences;
+		}
+
+		bAutoConditionHeld = Story->EvaluateCondition(AutoStartCondition);
+		if (bAutoConditionHeld)
+		{
+			bAutoStartPending = true;
+			ScheduleTryAutoStart();
+		}
+	}
+
+	UpdateBubbleVisibility();
 }
 
 void UDialogueStarterComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -115,6 +173,12 @@ void UDialogueStarterComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 		World->GetTimerManager().ClearAllTimersForObject(this);
 	}
 
+	if (BubbleWidgetComponent)
+	{
+		BubbleWidgetComponent->DestroyComponent();
+		BubbleWidgetComponent = nullptr;
+	}
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -125,6 +189,13 @@ void UDialogueStarterComponent::HandleInteracted(AActor* Interactor)
 
 void UDialogueStarterComponent::HandleFlagChanged(FName Flag, bool bNewValue)
 {
+	UpdateBubbleVisibility();
+
+	if (AutoStartCondition.IsEmpty())
+	{
+		return;
+	}
+
 	const UStoryStateSubsystem* Story = BoundStory.Get();
 	if (!Story)
 	{
@@ -154,6 +225,8 @@ void UDialogueStarterComponent::HandleDialogueEnded()
 	{
 		EndTalking();
 	}
+	UpdateBubbleVisibility();
+
 	if (bAutoStartPending)
 	{
 		ScheduleTryAutoStart();
@@ -208,19 +281,17 @@ bool UDialogueStarterComponent::StartMatchingDialogue()
 		return false;
 	}
 
-	for (const FDialogueStartEntry& Entry : Entries)
+	const FName RowToPlay = GetCurrentMatchingStartRow();
+	if (!RowToPlay.IsNone())
 	{
-		if (Story->EvaluateCondition(Entry.Condition))
+		// OnDialogueStarted fires inside StartDialogue, or later if the start is queued.
+		bTalkPending = true;
+		const bool bStarted = Dialogue->StartDialogue(DialogueTable, RowToPlay);
+		if (!bStarted)
 		{
-			// OnDialogueStarted fires inside StartDialogue, or later if the start is queued.
-			bTalkPending = true;
-			const bool bStarted = Dialogue->StartDialogue(DialogueTable, Entry.StartRow);
-			if (!bStarted)
-			{
-				bTalkPending = false;
-			}
-			return bStarted;
+			bTalkPending = false;
 		}
+		return bStarted;
 	}
 
 	UE_LOG(LogLittleGod, Warning, TEXT("%s: no DialogueStarter entry matched the current story flags."), *GetNameSafe(Owner));
@@ -329,4 +400,189 @@ void UDialogueStarterComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	FRotator Rotation = Owner->GetActorRotation();
 	Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, ToPlayer.Rotation().Yaw, TalkTurnRateDegrees * DeltaTime);
 	Owner->SetActorRotation(Rotation);
+}
+
+void UDialogueStarterComponent::UpdateBubbleVisibility()
+{
+	CheckBubbleDistanceAndOcclusion();
+}
+
+void UDialogueStarterComponent::CheckBubbleDistanceAndOcclusion()
+{
+	if (!BubbleWidgetComponent || !bShowSpeechBubble)
+	{
+		return;
+	}
+
+	// While actively in dialogue with this NPC, keep the bubble visible until conversation ends
+	if (bTalking)
+	{
+		if (!BubbleWidgetComponent->IsVisible())
+		{
+			BubbleWidgetComponent->SetVisibility(true);
+		}
+		if (USpeechBubbleWidget* BubbleWidget = Cast<USpeechBubbleWidget>(BubbleWidgetComponent->GetUserWidgetObject()))
+		{
+			BubbleWidget->SetIsClue(bClueNPC);
+		}
+		return;
+	}
+
+	if (!HasUnreadDialogue())
+	{
+		if (BubbleWidgetComponent->IsVisible())
+		{
+			BubbleWidgetComponent->SetVisibility(false);
+		}
+		return;
+	}
+
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!PlayerPawn)
+	{
+		return;
+	}
+
+	const FVector BubbleWorldPos = BubbleWidgetComponent->GetComponentLocation();
+	const FVector PlayerPos = PlayerPawn->GetActorLocation();
+	const float DistSq = FVector::DistSquared(BubbleWorldPos, PlayerPos);
+
+	if (DistSq > FMath::Square(BubbleMaxVisibleDistance))
+	{
+		if (BubbleWidgetComponent->IsVisible())
+		{
+			BubbleWidgetComponent->SetVisibility(false);
+		}
+		return;
+	}
+
+	if (bCheckBubbleOcclusion)
+	{
+		FHitResult HitResult;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(BubbleOcclusion), true);
+		Params.AddIgnoredActor(PlayerPawn);
+		if (const AActor* Owner = GetOwner())
+		{
+			Params.AddIgnoredActor(Owner);
+		}
+
+		FVector TraceStart = PlayerPos + FVector(0.0f, 0.0f, 50.0f);
+		if (const APlayerController* PC = Cast<APlayerController>(PlayerPawn->GetController()))
+		{
+			if (PC->PlayerCameraManager)
+			{
+				TraceStart = PC->PlayerCameraManager->GetCameraLocation();
+			}
+		}
+
+		if (const UWorld* World = GetWorld())
+		{
+			const bool bHit = World->LineTraceSingleByChannel(HitResult, TraceStart, BubbleWorldPos, ECC_Visibility, Params);
+			if (bHit)
+			{
+				if (BubbleWidgetComponent->IsVisible())
+				{
+					BubbleWidgetComponent->SetVisibility(false);
+				}
+				return;
+			}
+		}
+	}
+
+	if (!BubbleWidgetComponent->IsVisible())
+	{
+		BubbleWidgetComponent->SetVisibility(true);
+	}
+
+	if (USpeechBubbleWidget* BubbleWidget = Cast<USpeechBubbleWidget>(BubbleWidgetComponent->GetUserWidgetObject()))
+	{
+		BubbleWidget->SetIsClue(bClueNPC);
+	}
+}
+
+FName UDialogueStarterComponent::GetCurrentMatchingStartRow() const
+{
+	const UWorld* World = GetWorld();
+	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UStoryStateSubsystem* Story = GameInstance ? GameInstance->GetSubsystem<UStoryStateSubsystem>() : nullptr;
+	if (!Story || !DialogueTable)
+	{
+		return NAME_None;
+	}
+
+	FName FallbackRow = NAME_None;
+
+	for (const FDialogueStartEntry& Entry : Entries)
+	{
+		if (Story->EvaluateCondition(Entry.Condition))
+		{
+			// Prioritize the first unread entry under the current story flags
+			if (!Story->HasSeenDialogue(Entry.StartRow))
+			{
+				return Entry.StartRow;
+			}
+
+			// Keep first matching entry as fallback if all valid entries have already been heard
+			if (FallbackRow.IsNone())
+			{
+				FallbackRow = Entry.StartRow;
+			}
+		}
+	}
+
+	return FallbackRow;
+}
+
+bool UDialogueStarterComponent::HasUnreadDialogue() const
+{
+	const UWorld* World = GetWorld();
+	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UStoryStateSubsystem* Story = GameInstance ? GameInstance->GetSubsystem<UStoryStateSubsystem>() : nullptr;
+	if (!Story || !DialogueTable)
+	{
+		return false;
+	}
+
+	// Returns true if there is ANY condition-valid entry that has not been read yet
+	for (const FDialogueStartEntry& Entry : Entries)
+	{
+		if (Story->EvaluateCondition(Entry.Condition) && !Story->HasSeenDialogue(Entry.StartRow))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UDialogueStarterComponent::HasReadClueDialogue() const
+{
+	if (!bClueNPC)
+	{
+		return false;
+	}
+
+	const UWorld* World = GetWorld();
+	const UGameInstance* GameInstance = World ? World->GetGameInstance() : nullptr;
+	const UStoryStateSubsystem* Story = GameInstance ? GameInstance->GetSubsystem<UStoryStateSubsystem>() : nullptr;
+	if (!Story)
+	{
+		return false;
+	}
+
+	for (const FDialogueStartEntry& Entry : Entries)
+	{
+		if (!Entry.StartRow.IsNone() && Story->HasSeenDialogue(Entry.StartRow))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UDialogueStarterComponent::SetBubbleMaxVisibleDistance(float NewDistance)
+{
+	BubbleMaxVisibleDistance = FMath::Max(0.0f, NewDistance);
+	UpdateBubbleVisibility();
 }

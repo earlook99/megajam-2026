@@ -101,6 +101,7 @@ private:
 	FName CurrentRow;
 	FDialogueLineView CurrentView;
 	TArray<FName> ChoiceRows;
+	TArray<FName> SessionVisitedRows;
 
 	TWeakObjectPtr<APlayerController> WeakPC;
 	TWeakObjectPtr<ACharacter> WeakCharacter;

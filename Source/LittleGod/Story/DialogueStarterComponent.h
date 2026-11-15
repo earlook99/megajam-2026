@@ -10,6 +10,8 @@ class UStoryStateSubsystem;
 class UDialogueSubsystem;
 class UStorySequenceSubsystem;
 class UAnimMontage;
+class UWidgetComponent;
+class UUserWidget;
 
 USTRUCT(BlueprintType)
 struct FDialogueStartEntry
@@ -59,6 +61,50 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue", meta=(ClampMin="1.0"))
 	float TalkTurnRateDegrees = 360.f;
 
+	/** Whether to show a speech bubble overhead when unread dialogue is available. Defaults to true for Characters/NPCs. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	bool bShowSpeechBubble = true;
+
+	/** Maximum distance from the player to show the speech bubble (in cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue", meta=(ClampMin="100.0"))
+	float BubbleMaxVisibleDistance = 1400.0f;
+
+	/** If true, checks whether the bubble is blocked by walls/geometry before showing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	bool bCheckBubbleOcclusion = true;
+
+	/** Whether this NPC provides clue dialogue needed to discover the chapter objective. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	bool bClueNPC = false;
+
+	/** Vertical offset from actor origin for the speech bubble widget. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	float BubbleVerticalOffset = 110.0f;
+
+	/** Optional custom speech bubble widget class. If unset, uses USpeechBubbleWidget. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Dialogue")
+	TSubclassOf<UUserWidget> BubbleWidgetClass;
+
+	/** Returns true if this NPC has matching dialogue for current story flags that the player has not seen yet. */
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	bool HasUnreadDialogue() const;
+
+	/** Returns the first matching dialogue entry row for current story flags, or NAME_None if none matches. */
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	FName GetCurrentMatchingStartRow() const;
+
+	/** Returns true if the player has read at least one dialogue from this clue NPC. */
+	UFUNCTION(BlueprintPure, Category="Dialogue")
+	bool HasReadClueDialogue() const;
+
+	/** Refreshes speech bubble visibility and appearance. */
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	void UpdateBubbleVisibility();
+
+	/** Sets the maximum distance from the player to show the speech bubble (in cm). */
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	void SetBubbleMaxVisibleDistance(float NewDistance);
+
 	/**
 	 * Starts the first matching entry. Returns false if nothing matched or the dialogue could not start.
 	 * Called from an OnDialogueEnded listener, the start is queued: true means "queued", and the entry is
@@ -96,6 +142,9 @@ private:
 
 	void ScheduleTryAutoStart();
 	void TryAutoStart();
+	void CheckBubbleDistanceAndOcclusion();
+
+	FTimerHandle BubbleDistanceTimerHandle;
 
 	TWeakObjectPtr<UInteractableComponent> BoundInteractable;
 	TWeakObjectPtr<UStoryStateSubsystem> BoundStory;
@@ -112,4 +161,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> TalkMontage;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UWidgetComponent> BubbleWidgetComponent;
 };

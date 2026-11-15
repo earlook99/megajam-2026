@@ -39,6 +39,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Story")
 	void ApplyEffect(const FString& Effect);
 
+	/** Marks a dialogue row as seen by the player. */
+	UFUNCTION(BlueprintCallable, Category="Story")
+	void MarkDialogueSeen(FName RowName);
+
+	/** Returns true if the dialogue row has been seen by the player. */
+	UFUNCTION(BlueprintPure, Category="Story")
+	bool HasSeenDialogue(FName RowName) const;
+
 	UPROPERTY(BlueprintAssignable, Category="Story")
 	FOnFlagChanged OnFlagChanged;
 
@@ -47,4 +55,5 @@ private:
 	void NotifyFlagChanged(FName Flag, bool bNewValue);
 
 	TSet<FName> Flags;
+	TSet<FName> PersistentSeenDialogues;
 };

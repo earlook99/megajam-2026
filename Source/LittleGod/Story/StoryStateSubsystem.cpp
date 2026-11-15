@@ -54,6 +54,13 @@ void UStoryStateSubsystem::RestoreFlags(const TArray<FName>& SavedFlags)
 		}
 	}
 
+	// Always preserve seen dialogue & clue history across checkpoint restores
+	for (const FName& SeenRow : PersistentSeenDialogues)
+	{
+		const FName Flag = FName(*FString::Printf(TEXT("Seen_Dialogue_%s"), *SeenRow.ToString()));
+		NewFlags.Add(Flag);
+	}
+
 	// Commit the whole new state before broadcasting so listeners never see a half-restored set.
 	const TSet<FName> OldFlags = MoveTemp(Flags);
 	Flags = NewFlags;
@@ -114,4 +121,29 @@ void UStoryStateSubsystem::ApplyEffect(const FString& Effect)
 
 	// Routed through RestoreFlags so listeners only ever see the effect's final state, not per-token steps.
 	RestoreFlags(NewFlags.Array());
+}
+
+void UStoryStateSubsystem::MarkDialogueSeen(FName RowName)
+{
+	if (RowName.IsNone())
+	{
+		return;
+	}
+	PersistentSeenDialogues.Add(RowName);
+	const FName Flag = FName(*FString::Printf(TEXT("Seen_Dialogue_%s"), *RowName.ToString()));
+	SetFlag(Flag, true);
+}
+
+bool UStoryStateSubsystem::HasSeenDialogue(FName RowName) const
+{
+	if (RowName.IsNone())
+	{
+		return false;
+	}
+	if (PersistentSeenDialogues.Contains(RowName))
+	{
+		return true;
+	}
+	const FName Flag = FName(*FString::Printf(TEXT("Seen_Dialogue_%s"), *RowName.ToString()));
+	return HasFlag(Flag);
 }

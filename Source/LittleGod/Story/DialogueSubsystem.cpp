@@ -89,6 +89,9 @@ bool UDialogueSubsystem::StartDialogue(UDataTable* Table, FName StartRow)
 	ActiveTable = Table;
 	WeakPC = PC;
 
+	SessionVisitedRows.Reset();
+	SessionVisitedRows.Add(StartRow);
+
 	PC->OnPossessedPawnChanged.AddDynamic(this, &UDialogueSubsystem::HandlePossessedPawnChanged);
 	bPawnChangedBound = true;
 
@@ -241,6 +244,7 @@ void UDialogueSubsystem::ShowRow(FName RowName)
 			return;
 		}
 
+		SessionVisitedRows.AddUnique(RowName);
 		Story->ApplyEffect(Row->Effect);
 		if (!bActive || StepId != Step)
 		{
@@ -495,6 +499,15 @@ void UDialogueSubsystem::EndDialogue()
 			}
 		}
 	}
+
+	if (UStoryStateSubsystem* Story = GetStory())
+	{
+		for (const FName& VisitedRow : SessionVisitedRows)
+		{
+			Story->MarkDialogueSeen(VisitedRow);
+		}
+	}
+	SessionVisitedRows.Reset();
 
 	bBroadcastingEnded = true;
 	OnDialogueEnded.Broadcast();
