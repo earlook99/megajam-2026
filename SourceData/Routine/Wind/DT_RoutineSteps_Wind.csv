@@ -1,11 +1,11 @@
 Name,Routine,Start,Action,Target,Montage,Effect
-FatherStorm_010,R_Father_Storm,0,Wait,WindHelmSpot,,
-FatherCompass_010,R_Father_CompassLit,0,Wait,WindHelmSpot,,
-FatherClear_010,R_Father_AllClear,0,Wait,WindHelmSpot,,
-MastStuck_010,R_Mast_Stuck,0,Wait,WindMastSpot,,
+FatherStorm_010,R_Father_Storm,0,Act,WindHelmSpot,/Game/Game/Characters/VillagerAdult/Montages/AM_SteeringTheHelm2.AM_SteeringTheHelm2,
+FatherCompass_010,R_Father_CompassLit,0,Act,WindHelmSpot,/Game/Game/Characters/VillagerAdult/Montages/AM_SteeringTheHelm.AM_SteeringTheHelm,
+FatherClear_010,R_Father_AllClear,0,Act,WindHelmSpot,/Game/Game/Characters/VillagerAdult/Montages/AM_SteeringTheHelm.AM_SteeringTheHelm,
+MastStuck_010,R_Mast_Stuck,0,Act,WindMastSpot,/Game/Game/Characters/VillagerAdult/Montages/AM_RopePull2.AM_RopePull2,
 MastReefed_010,R_Mast_Reefed,0,MoveTo,WindMastSecureSpot,,
 MastReefed_020,R_Mast_Reefed,5,Wait,WindMastSecureSpot,,Wind_MastDone
-HoldPlug_010,R_Hold_PlugHands,0,Wait,WindHoldLeakSpot,,
+HoldPlug_010,R_Hold_PlugHands,0,Act,WindHoldLeakSpot,/Game/Game/Characters/VillagerAdult/Montages/AM_Push_Heavy_01_Loop.AM_Push_Heavy_01_Loop,
 HoldPump_010,R_Hold_PumpWater,0,MoveTo,WindHoldPumpSpot,,
-HoldPump_020,R_Hold_PumpWater,5,Wait,WindHoldPumpSpot,,Wind_HoldDone
+HoldPump_020,R_Hold_PumpWater,5,Act,WindHoldPumpSpot,/Game/Game/Characters/VillagerAdult/Montages/AM_PullLever.AM_PullLever,Wind_HoldDone
 
