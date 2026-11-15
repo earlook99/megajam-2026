@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/World.h"
 #include "GameFramework/SaveGame.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "CheckpointSubsystem.generated.h"
@@ -244,6 +245,12 @@ public:
 	 * Restores saved story flags and outputs the checkpoint data so the GameMode can set the player spawn transform.
 	 */
 	bool ConsumePendingRestore(FCheckpointData& OutCheckpointData);
+
+	/**
+	 * True from ConsumePendingRestore until the restored world's OnWorldBeginPlay, where ApplyRestoredWorldState
+	 * places carryables and rollables back into their saved slots. Slots check this to leave placement to the snapshot.
+	 */
+	bool HasPendingWorldStateRestore() const { return bHasPendingWorldStateRestore; }
 
 	/**
 	 * Checks and consumes the initial spawn overlap guard when the player is spawned directly inside

@@ -227,6 +227,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	const FString& GetOnPlacedEffect() const { return OnPlacedEffect; }
 
+	/** Returns RestoredByFlag, or the first non-negated token of OnPlacedEffect when RestoredByFlag is None. */
+	FName GetRestoreFlag() const;
+
+	/** Returns true if the restore flag is set, meaning this slot should hold an item. */
+	bool IsRestoreFlagActive() const;
+
+	/**
+	 * Fills this slot without story effects or sound because its restore flag is set: RestoreTargetObject (or InitialPlacedObject),
+	 * then RestoreTargetRollableObject, then the nearest free object whose ItemTag equals RequiredItemTag.
+	 * Returns true if the slot is occupied afterwards.
+	 */
+	bool RestorePlacementFromStoryFlag();
+
 	// ~Begin Setters
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
 	void SetRequiredItemTag(FName InTag) { RequiredItemTag = InTag; }

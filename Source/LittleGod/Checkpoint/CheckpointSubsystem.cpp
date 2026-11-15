@@ -588,6 +588,30 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 	UInteractionComponent* InteractionComp = PlayerPawn ? PlayerPawn->FindComponentByClass<UInteractionComponent>() : nullptr;
 	ACarryableObject* ObjectToRestoreToPlayer = nullptr;
 
+	// Placements are queued and applied after both object lists are read: a slot only accepts an item once its
+	// prerequisite lower slot is occupied, and the snapshot lists objects in iteration order, not stacking order.
+	struct FPendingSlotPlacement
+	{
+		ACarrySlot* Slot = nullptr;
+		ACarryableObject* Carryable = nullptr;
+		ARollableObject* Rollable = nullptr;
+	};
+	TArray<FPendingSlotPlacement> PendingPlacements;
+	// Objects saved in a slot whose name no longer resolves; Slot stays null.
+	TArray<FPendingSlotPlacement> UnresolvedPlacements;
+
+	auto FindSavedSlot = [&SlotsByName](FName SlotName, FName ActorName) -> ACarrySlot*
+	{
+		ACarrySlot* const* FoundSlot = SlotsByName.Find(SlotName);
+		if (!FoundSlot || !*FoundSlot)
+		{
+			UE_LOG(LogLittleGod, Warning, TEXT("ApplyRestoredWorldState: slot '%s' saved for '%s' was not found; trying a flagged empty slot of its item type."),
+				*SlotName.ToString(), *ActorName.ToString());
+			return nullptr;
+		}
+		return *FoundSlot;
+	};
+
 	for (const FCheckpointCarryableState& Saved : Data.SavedCarryables)
 	{
 		ACarryableObject* MatchedCarryable = nullptr;
@@ -611,6 +635,8 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 
 		if (!MatchedCarryable)
 		{
+			UE_LOG(LogLittleGod, Warning, TEXT("ApplyRestoredWorldState: saved carryable '%s' (ItemTag '%s') was not found."),
+				*Saved.ActorName.ToString(), *Saved.ItemTag.ToString());
 			continue;
 		}
 
@@ -621,13 +647,14 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 
 		if (!Saved.PlacedSlotName.IsNone())
 		{
-			if (ACarrySlot* const* FoundSlot = SlotsByName.Find(Saved.PlacedSlotName))
+			ACarrySlot* TargetSlot = FindSavedSlot(Saved.PlacedSlotName, Saved.ActorName);
+			if (!TargetSlot)
 			{
-				ACarrySlot* TargetSlot = *FoundSlot;
-				if (TargetSlot && MatchedCarryable->GetCurrentSlot() != TargetSlot)
-				{
-					TargetSlot->PlaceObject(MatchedCarryable, nullptr, false);
-				}
+				UnresolvedPlacements.Add({ nullptr, MatchedCarryable, nullptr });
+			}
+			else if (MatchedCarryable->GetCurrentSlot() != TargetSlot)
+			{
+				PendingPlacements.Add({ TargetSlot, MatchedCarryable, nullptr });
 			}
 		}
 		else if (Saved.bIsCarriedByPlayer ||
@@ -670,6 +697,8 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 
 		if (!MatchedRollable)
 		{
+			UE_LOG(LogLittleGod, Warning, TEXT("ApplyRestoredWorldState: saved rollable '%s' (ItemTag '%s') was not found."),
+				*Saved.ActorName.ToString(), *Saved.ItemTag.ToString());
 			continue;
 		}
 
@@ -680,13 +709,14 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 
 		if (!Saved.PlacedSlotName.IsNone())
 		{
-			if (ACarrySlot* const* FoundSlot = SlotsByName.Find(Saved.PlacedSlotName))
+			ACarrySlot* TargetSlot = FindSavedSlot(Saved.PlacedSlotName, Saved.ActorName);
+			if (!TargetSlot)
 			{
-				ACarrySlot* TargetSlot = *FoundSlot;
-				if (TargetSlot && MatchedRollable->GetCurrentSlot() != TargetSlot)
-				{
-					TargetSlot->PlaceRollableObject(MatchedRollable, nullptr, false);
-				}
+				UnresolvedPlacements.Add({ nullptr, nullptr, MatchedRollable });
+			}
+			else if (MatchedRollable->GetCurrentSlot() != TargetSlot)
+			{
+				PendingPlacements.Add({ TargetSlot, nullptr, MatchedRollable });
 			}
 		}
 		else if (Saved.bIsCarriedByPlayer)
@@ -700,9 +730,86 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 		}
 	}
 
+	// Repeat until a pass places nothing, so each stacked item lands after the item below it.
+	for (bool bPlacedAny = true; bPlacedAny && !PendingPlacements.IsEmpty();)
+	{
+		bPlacedAny = false;
+		for (int32 Index = 0; Index < PendingPlacements.Num();)
+		{
+			const FPendingSlotPlacement& Pending = PendingPlacements[Index];
+			const bool bPlaced = Pending.Carryable
+				? Pending.Slot->PlaceObject(Pending.Carryable, nullptr, false, false)
+				: Pending.Slot->PlaceRollableObject(Pending.Rollable, nullptr, false, false);
+			if (bPlaced)
+			{
+				PendingPlacements.RemoveAt(Index);
+				bPlacedAny = true;
+			}
+			else
+			{
+				++Index;
+			}
+		}
+	}
+
+	for (const FPendingSlotPlacement& Pending : PendingPlacements)
+	{
+		const AActor* Object = Pending.Carryable ? static_cast<const AActor*>(Pending.Carryable) : static_cast<const AActor*>(Pending.Rollable);
+		UE_LOG(LogLittleGod, Warning, TEXT("ApplyRestoredWorldState: could not place '%s' into saved slot '%s' (slot occupied: %s)."),
+			*GetNameSafe(Object), *Pending.Slot->GetName(), Pending.Slot->IsOccupied() ? TEXT("true") : TEXT("false"));
+	}
+
 	if (RollableToRestoreToPlayer && InteractionComp && !InteractionComp->IsCarrying())
 	{
 		InteractionComp->RestoreCarriedRollableObject(RollableToRestoreToPlayer);
+	}
+
+	// A saved slot name that no longer resolves (e.g. a checkpoint saved before the snowman slots had stable names):
+	// put that same object into an empty slot of its item type whose restore flag says the slot should be filled.
+	for (bool bPlacedAny = true; bPlacedAny && !UnresolvedPlacements.IsEmpty();)
+	{
+		bPlacedAny = false;
+		for (int32 Index = 0; Index < UnresolvedPlacements.Num();)
+		{
+			const FPendingSlotPlacement& Unresolved = UnresolvedPlacements[Index];
+			const FName ItemTag = Unresolved.Carryable ? Unresolved.Carryable->GetItemTag() : Unresolved.Rollable->GetItemTag();
+			bool bPlaced = false;
+			if (!ItemTag.IsNone())
+			{
+				for (const TPair<FName, ACarrySlot*>& SlotEntry : SlotsByName)
+				{
+					ACarrySlot* Slot = SlotEntry.Value;
+					if (!IsValid(Slot) || Slot->GetRequiredItemTag() != ItemTag || Slot->IsOccupied() || !Slot->IsRestoreFlagActive())
+					{
+						continue;
+					}
+					bPlaced = Unresolved.Carryable
+						? Slot->PlaceObject(Unresolved.Carryable, nullptr, false, false)
+						: Slot->PlaceRollableObject(Unresolved.Rollable, nullptr, false, false);
+					if (bPlaced)
+					{
+						break;
+					}
+				}
+			}
+
+			if (bPlaced)
+			{
+				UnresolvedPlacements.RemoveAt(Index);
+				bPlacedAny = true;
+			}
+			else
+			{
+				++Index;
+			}
+		}
+	}
+
+	for (const FPendingSlotPlacement& Unresolved : UnresolvedPlacements)
+	{
+		const AActor* Object = Unresolved.Carryable ? static_cast<const AActor*>(Unresolved.Carryable) : static_cast<const AActor*>(Unresolved.Rollable);
+		UE_LOG(LogLittleGod, Warning, TEXT("ApplyRestoredWorldState: '%s' was saved in a slot that no longer exists and no flagged empty slot of its item type accepted it."),
+			*GetNameSafe(Object));
 	}
 
 	// Safety synchronization: ensure Snow_ShovelHeld is not orphaned if the player is not holding a shovel

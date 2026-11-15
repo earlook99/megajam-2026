@@ -53,45 +53,51 @@ void ASnowmanBuildSpot::SetupSlots()
 		return;
 	}
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.Owner = this;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
 	const FVector Origin = GetActorLocation();
 	const FRotator Rotation = GetActorRotation();
 
+	// Spawns one slot configured before its BeginPlay runs. Construction is deferred because a slot spawned from this
+	// BeginPlay begins play inside SpawnActor, and ACarrySlot::BeginPlay needs its item tag and restore flag.
+	// The name derives from this actor's so checkpoints can find the slot after a reload; generated names carry a
+	// number that changes on every level load in packaged builds.
+	auto SpawnSlot = [this, World](const TCHAR* SlotSuffix, const FVector& Location, const FRotator& SlotRotation,
+		FName ItemTag, FName PlacedFlag, ACarrySlot* LowerSlot, float OverlapRadius) -> ACarrySlot*
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = this;
+		SpawnParams.Name = FName(*FString::Printf(TEXT("%s_%s"), *GetName(), SlotSuffix));
+		SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.bDeferConstruction = true;
+
+		ACarrySlot* Slot = World->SpawnActor<ACarrySlot>(ACarrySlot::StaticClass(), Location, SlotRotation, SpawnParams);
+		if (!Slot)
+		{
+			return nullptr;
+		}
+
+		Slot->SetRequiredItemTag(ItemTag);
+		Slot->SetAutoPlaceOnOverlap(bAutoPlaceOnOverlap);
+		Slot->SetPrerequisiteLowerSlot(LowerSlot);
+		Slot->SetOnPlacedEffect(PlacedFlag.ToString());
+		Slot->SetRestoredByFlag(PlacedFlag);
+		if (USphereComponent* Sphere = Slot->GetOverlapSphere())
+		{
+			Sphere->SetSphereRadius(OverlapRadius);
+		}
+
+		Slot->FinishSpawning(FTransform(SlotRotation, Location));
+		Slot->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+		return Slot;
+	};
+
 	// 1. Body Slot
 	const FVector BodyLoc = Origin + Rotation.RotateVector(FVector(0.0f, 0.0f, BodyHeight));
-	BodySlot = World->SpawnActor<ACarrySlot>(ACarrySlot::StaticClass(), BodyLoc, Rotation, SpawnParams);
-	if (BodySlot)
-	{
-		BodySlot->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
-		BodySlot->SetRequiredItemTag(BodyItemTag);
-		BodySlot->SetAutoPlaceOnOverlap(bAutoPlaceOnOverlap);
-		BodySlot->SetOnPlacedEffect(BodyPlacedFlag.ToString());
-		BodySlot->SetRestoredByFlag(BodyPlacedFlag);
-		if (USphereComponent* Sphere = BodySlot->GetOverlapSphere())
-		{
-			Sphere->SetSphereRadius(AutoPlaceRadius);
-		}
-	}
+	BodySlot = SpawnSlot(TEXT("BodySlot"), BodyLoc, Rotation, BodyItemTag, BodyPlacedFlag, nullptr, AutoPlaceRadius);
 
 	// 2. Head Slot
 	const FVector HeadLoc = Origin + Rotation.RotateVector(FVector(0.0f, 0.0f, HeadHeight));
-	HeadSlot = World->SpawnActor<ACarrySlot>(ACarrySlot::StaticClass(), HeadLoc, Rotation, SpawnParams);
-	if (HeadSlot)
-	{
-		HeadSlot->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
-		HeadSlot->SetRequiredItemTag(HeadItemTag);
-		HeadSlot->SetAutoPlaceOnOverlap(bAutoPlaceOnOverlap);
-		HeadSlot->SetPrerequisiteLowerSlot(BodySlot);
-		HeadSlot->SetOnPlacedEffect(HeadPlacedFlag.ToString());
-		HeadSlot->SetRestoredByFlag(HeadPlacedFlag);
-		if (USphereComponent* Sphere = HeadSlot->GetOverlapSphere())
-		{
-			Sphere->SetSphereRadius(AutoPlaceRadius);
-		}
-	}
+	HeadSlot = SpawnSlot(TEXT("HeadSlot"), HeadLoc, Rotation, HeadItemTag, HeadPlacedFlag, BodySlot, AutoPlaceRadius);
 
 	if (BodySlot && HeadSlot)
 	{
@@ -100,38 +106,12 @@ void ASnowmanBuildSpot::SetupSlots()
 
 	// 3. Hat Slot (Placed on top of Head)
 	const FVector HatLoc = Origin + Rotation.RotateVector(HatOffset);
-	HatSlot = World->SpawnActor<ACarrySlot>(ACarrySlot::StaticClass(), HatLoc, Rotation, SpawnParams);
-	if (HatSlot)
-	{
-		HatSlot->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
-		HatSlot->SetRequiredItemTag(HatItemTag);
-		HatSlot->SetAutoPlaceOnOverlap(bAutoPlaceOnOverlap);
-		HatSlot->SetPrerequisiteLowerSlot(HeadSlot);
-		HatSlot->SetOnPlacedEffect(HatPlacedFlag.ToString());
-		HatSlot->SetRestoredByFlag(HatPlacedFlag);
-		if (USphereComponent* Sphere = HatSlot->GetOverlapSphere())
-		{
-			Sphere->SetSphereRadius(AutoPlaceRadius * 0.7f);
-		}
-	}
+	HatSlot = SpawnSlot(TEXT("HatSlot"), HatLoc, Rotation, HatItemTag, HatPlacedFlag, HeadSlot, AutoPlaceRadius * 0.7f);
 
 	// 4. Nose Slot (Placed in front of Head)
 	const FVector NoseLoc = Origin + Rotation.RotateVector(NoseOffset);
 	const FRotator NoseRot = Rotation + FRotator(0.0f, 0.0f, 90.0f); // Point forward
-	NoseSlot = World->SpawnActor<ACarrySlot>(ACarrySlot::StaticClass(), NoseLoc, NoseRot, SpawnParams);
-	if (NoseSlot)
-	{
-		NoseSlot->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
-		NoseSlot->SetRequiredItemTag(NoseItemTag);
-		NoseSlot->SetAutoPlaceOnOverlap(bAutoPlaceOnOverlap);
-		NoseSlot->SetPrerequisiteLowerSlot(HeadSlot);
-		NoseSlot->SetOnPlacedEffect(NosePlacedFlag.ToString());
-		NoseSlot->SetRestoredByFlag(NosePlacedFlag);
-		if (USphereComponent* Sphere = NoseSlot->GetOverlapSphere())
-		{
-			Sphere->SetSphereRadius(AutoPlaceRadius * 0.6f);
-		}
-	}
+	NoseSlot = SpawnSlot(TEXT("NoseSlot"), NoseLoc, NoseRot, NoseItemTag, NosePlacedFlag, HeadSlot, AutoPlaceRadius * 0.6f);
 }
 
 void ASnowmanBuildSpot::SpawnTestItems()

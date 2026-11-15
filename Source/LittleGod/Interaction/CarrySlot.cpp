@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Interaction/CarrySlot.h"
+#include "Checkpoint/CheckpointSubsystem.h"
 #include "Interaction/CarryableObject.h"
 #include "Interaction/RollableObject.h"
 #include "Interaction/InteractableComponent.h"
@@ -8,11 +9,15 @@
 #include "UI/GameSettingsSubsystem.h"
 #include "Sound/SoundAttenuation.h"
 #include "Story/StoryStateSubsystem.h"
+#include "LittleGod.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/AudioComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundBase.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 
@@ -77,10 +82,19 @@ void ACarrySlot::BeginPlay()
 		PlacedLoopAudioComponent->AttenuationSettings = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/Game/Audio/SA_WorldDefault.SA_WorldDefault"));
 	}
 
+	// On a checkpoint reload, UCheckpointSubsystem::ApplyRestoredWorldState places the saved objects into their saved slots
+	// after every BeginPlay. Placing anything here first could take an object the snapshot puts elsewhere and block it.
+	const UGameInstance* GameInstance = GetGameInstance();
+	const UCheckpointSubsystem* CheckpointSubsystem = GameInstance ? GameInstance->GetSubsystem<UCheckpointSubsystem>() : nullptr;
+	const bool bSnapshotRestorePending = CheckpointSubsystem && CheckpointSubsystem->HasPendingWorldStateRestore();
+
 	if (OverlapSphere)
 	{
 		OverlapSphere->OnComponentBeginOverlap.AddDynamic(this, &ACarrySlot::OnOverlapSphereBeginOverlap);
+	}
 
+	if (OverlapSphere && !bSnapshotRestorePending)
+	{
 		// Check for already overlapping candidates on BeginPlay
 		TArray<AActor*> OverlappingActors;
 		OverlapSphere->GetOverlappingActors(OverlappingActors);
@@ -105,97 +119,20 @@ void ACarrySlot::BeginPlay()
 		}
 	}
 
-	// 1. Check if checkpoint / story state restored this slot's placed state
-	bool bShouldBeRestored = false;
-	FName FlagToCheck = RestoredByFlag;
-	if (FlagToCheck.IsNone() && !OnPlacedEffect.IsEmpty())
+	if (!bSnapshotRestorePending)
 	{
-		TArray<FString> Tokens;
-		OnPlacedEffect.ParseIntoArray(Tokens, TEXT(","), true);
-		if (Tokens.Num() > 0)
+		if (IsRestoreFlagActive())
 		{
-			FString First = Tokens[0].TrimStartAndEnd();
-			if (!First.StartsWith(TEXT("!")))
+			if (!RestorePlacementFromStoryFlag())
 			{
-				FlagToCheck = FName(*First);
+				UE_LOG(LogLittleGod, Warning, TEXT("%s: restore flag '%s' is set but no object with ItemTag '%s' could be placed."),
+					*GetName(), *GetRestoreFlag().ToString(), *RequiredItemTag.ToString());
 			}
 		}
-	}
-
-	if (!FlagToCheck.IsNone())
-	{
-		if (const UGameInstance* GI = GetGameInstance())
+		else if (InitialPlacedObject && !PlacedObject.IsValid())
 		{
-			if (const UStoryStateSubsystem* StorySubsystem = GI->GetSubsystem<UStoryStateSubsystem>())
-			{
-				bShouldBeRestored = StorySubsystem->HasFlag(FlagToCheck);
-			}
+			PlaceObject(InitialPlacedObject, nullptr, false, false);
 		}
-	}
-
-	if (bShouldBeRestored)
-	{
-		ACarryableObject* TargetObj = RestoreTargetObject ? RestoreTargetObject.Get() : InitialPlacedObject.Get();
-		if (TargetObj && !PlacedObject.IsValid())
-		{
-			PlaceObject(TargetObj, nullptr, false, false);
-		}
-		else if (RestoreTargetRollableObject && !PlacedRollableObject.IsValid())
-		{
-			PlaceRollableObject(RestoreTargetRollableObject.Get(), nullptr, false, false);
-		}
-
-		if (!IsOccupied() && GetWorld())
-		{
-			ACarryableObject* BestCarryable = nullptr;
-			float BestCarryableDistSq = TNumericLimits<float>::Max();
-			for (TActorIterator<ACarryableObject> It(GetWorld()); It; ++It)
-			{
-				ACarryableObject* Candidate = *It;
-				if (Candidate && !Candidate->IsCarried() && Candidate->GetCurrentSlot() == nullptr && CanAcceptObject(Candidate))
-				{
-					const float DistSq = FVector::DistSquared(GetActorLocation(), Candidate->GetActorLocation());
-					if (DistSq < BestCarryableDistSq)
-					{
-						BestCarryableDistSq = DistSq;
-						BestCarryable = Candidate;
-					}
-				}
-			}
-
-			if (BestCarryable)
-			{
-				PlaceObject(BestCarryable, nullptr, false, false);
-			}
-		}
-
-		if (!IsOccupied() && GetWorld())
-		{
-			ARollableObject* BestRollable = nullptr;
-			float BestRollableDistSq = TNumericLimits<float>::Max();
-			for (TActorIterator<ARollableObject> It(GetWorld()); It; ++It)
-			{
-				ARollableObject* RollCandidate = *It;
-				if (RollCandidate && !RollCandidate->IsCarried() && RollCandidate->GetCurrentSlot() == nullptr && CanAcceptRollableObject(RollCandidate))
-				{
-					const float DistSq = FVector::DistSquared(GetActorLocation(), RollCandidate->GetActorLocation());
-					if (DistSq < BestRollableDistSq)
-					{
-						BestRollableDistSq = DistSq;
-						BestRollable = RollCandidate;
-					}
-				}
-			}
-
-			if (BestRollable)
-			{
-				PlaceRollableObject(BestRollable, nullptr, false, false);
-			}
-		}
-	}
-	else if (InitialPlacedObject && !PlacedObject.IsValid())
-	{
-		PlaceObject(InitialPlacedObject, nullptr, false, false);
 	}
 
 	const bool bIsPotSlot = (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove")));
@@ -531,6 +468,108 @@ bool ACarrySlot::CanRemoveItem() const
 	}
 
 	return true;
+}
+
+FName ACarrySlot::GetRestoreFlag() const
+{
+	if (!RestoredByFlag.IsNone())
+	{
+		return RestoredByFlag;
+	}
+
+	TArray<FString> Tokens;
+	OnPlacedEffect.ParseIntoArray(Tokens, TEXT(","), true);
+	if (Tokens.Num() > 0)
+	{
+		const FString First = Tokens[0].TrimStartAndEnd();
+		if (!First.IsEmpty() && !First.StartsWith(TEXT("!")))
+		{
+			return FName(*First);
+		}
+	}
+
+	return NAME_None;
+}
+
+bool ACarrySlot::IsRestoreFlagActive() const
+{
+	const FName Flag = GetRestoreFlag();
+	if (Flag.IsNone())
+	{
+		return false;
+	}
+
+	const UGameInstance* GI = GetGameInstance();
+	const UStoryStateSubsystem* StorySubsystem = GI ? GI->GetSubsystem<UStoryStateSubsystem>() : nullptr;
+	return StorySubsystem && StorySubsystem->HasFlag(Flag);
+}
+
+bool ACarrySlot::RestorePlacementFromStoryFlag()
+{
+	if (IsOccupied())
+	{
+		return true;
+	}
+
+	if (ACarryableObject* TargetObj = RestoreTargetObject ? RestoreTargetObject.Get() : InitialPlacedObject.Get())
+	{
+		if (PlaceObject(TargetObj, nullptr, false, false))
+		{
+			return true;
+		}
+	}
+
+	if (RestoreTargetRollableObject && PlaceRollableObject(RestoreTargetRollableObject.Get(), nullptr, false, false))
+	{
+		return true;
+	}
+
+	// Without an explicit target, take only an object of this slot's exact item type: untagged rollables also pass
+	// CanAcceptRollableObject for Snowball slots and could be a different ball.
+	UWorld* World = GetWorld();
+	if (RequiredItemTag.IsNone() || !World)
+	{
+		return false;
+	}
+
+	ACarryableObject* BestCarryable = nullptr;
+	float BestCarryableDistSq = TNumericLimits<float>::Max();
+	for (TActorIterator<ACarryableObject> It(World); It; ++It)
+	{
+		ACarryableObject* Candidate = *It;
+		if (Candidate && Candidate->GetItemTag() == RequiredItemTag && !Candidate->IsCarried() && CanAcceptObject(Candidate))
+		{
+			const float DistSq = FVector::DistSquared(GetActorLocation(), Candidate->GetActorLocation());
+			if (DistSq < BestCarryableDistSq)
+			{
+				BestCarryableDistSq = DistSq;
+				BestCarryable = Candidate;
+			}
+		}
+	}
+
+	if (BestCarryable && PlaceObject(BestCarryable, nullptr, false, false))
+	{
+		return true;
+	}
+
+	ARollableObject* BestRollable = nullptr;
+	float BestRollableDistSq = TNumericLimits<float>::Max();
+	for (TActorIterator<ARollableObject> It(World); It; ++It)
+	{
+		ARollableObject* Candidate = *It;
+		if (Candidate && Candidate->GetItemTag() == RequiredItemTag && !Candidate->IsCarried() && CanAcceptRollableObject(Candidate))
+		{
+			const float DistSq = FVector::DistSquared(GetActorLocation(), Candidate->GetActorLocation());
+			if (DistSq < BestRollableDistSq)
+			{
+				BestRollableDistSq = DistSq;
+				BestRollable = Candidate;
+			}
+		}
+	}
+
+	return BestRollable && PlaceRollableObject(BestRollable, nullptr, false, false);
 }
 
 bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApplyStoryEffect, bool bPlaySound)
