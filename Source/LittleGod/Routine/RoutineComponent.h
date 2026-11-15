@@ -102,7 +102,8 @@ private:
 	void BuildSteps(FName RoutineName, const FRoutineRow& Row);
 	void StartStep(int32 Index, double AbsStart, double AbsEnd, double ClockTime);
 	void TickStep(double ClockTime, float DeltaTime);
-	void EndStep();
+	/** bStopMontage false leaves the step montage playing for a next step that continues the same Act. */
+	void EndStep(bool bStopMontage = true);
 	/** Applies the step's Effect once per step start; call when the NPC is in place and the action begins. */
 	void ApplyStepEffect();
 

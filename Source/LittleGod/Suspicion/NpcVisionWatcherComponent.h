@@ -49,11 +49,19 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VisionWatcher|Detection", meta = (ClampMin = "1.0", ClampMax = "180.0"))
 	float VisionHalfAngleDegrees = 45.0f;
 
-	/** Vertical offset from the owner NPC's origin where the sight line trace starts. */
+	/** Socket on the owner NPC's character mesh where the sight line trace starts. Falls back to EyeHeightOffset when the mesh lacks it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VisionWatcher|Detection")
+	FName EyeSocketName = TEXT("Eye");
+
+	/** Vertical offset from the owner NPC's origin where the sight line trace starts, used without EyeSocketName. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VisionWatcher|Detection")
 	float EyeHeightOffset = 50.0f;
 
-	/** Vertical offset from the player pawn's origin where the sight line trace aims. */
+	/** Socket on the player's character mesh where the sight line trace aims. Falls back to TargetHeightOffset when the mesh lacks it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VisionWatcher|Detection")
+	FName TargetSocketName = TEXT("Eye");
+
+	/** Vertical offset from the player pawn's origin where the sight line trace aims, used without TargetSocketName. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "VisionWatcher|Detection")
 	float TargetHeightOffset = 20.0f;
 

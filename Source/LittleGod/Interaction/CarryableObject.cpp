@@ -185,7 +185,7 @@ bool ACarryableObject::PickUp(AActor* Carrier)
 	if (AttachTarget)
 	{
 		AttachToComponent(AttachTarget, FAttachmentTransformRules::SnapToTargetNotIncludingScale, SocketToUse);
-		SetActorRelativeLocation(HoldOffset);
+		SetActorRelativeLocation(SocketToUse.IsNone() ? HoldOffset : SocketHoldOffset);
 		SetActorRelativeRotation(HoldRotation);
 	}
 

@@ -19,7 +19,7 @@ SeekerLidOpen_020,R_Seeker_SearchLidOpen,16,Act,SunSeek2,/Game/Game/Characters/V
 SeekerLidOpen_030,R_Seeker_SearchLidOpen,23,MoveTo,SunBarrelSeeker,,
 SeekerLidOpen_040,R_Seeker_SearchLidOpen,34,LookAt,SunBarrel,,Sun_KidBFound
 SeekerLidOpen_050,R_Seeker_SearchLidOpen,38,Act,SunSeek3,/Game/Game/Characters/VillagerChild/Montages/AM_LookingAround.AM_LookingAround,
-SeekerFound_010,R_Seeker_Found,0,Act,SunBarrel,/Game/Game/Characters/VillagerChild/Montages/AM_Laughs2.AM_Laughs2,
+SeekerFound_010,R_Seeker_Found,0,Act,SunBarrelSeeker,/Game/Game/Characters/VillagerChild/Montages/AM_Laughs2.AM_Laughs2,
 SeekerHome_010,R_Seeker_Home,0,MoveTo,SunHomeSeeker,,
 SeekerHome_020,R_Seeker_Home,20,Wait,SunHomeSeeker,,
 MomIdle_010,R_Mom_Idle,0,Act,SunMomTable,/Game/Game/Characters/VillagerAdult/Montages/AM_BarWipe.AM_BarWipe,

@@ -23,6 +23,7 @@ AWindLantern::AWindLantern()
 {
 	ItemTag = FName("Lantern");
 	HoldOffset = FVector(65.0f, 15.0f, 15.0f);
+	SocketHoldOffset = FVector(0.0f, 15.0f, 0.0f);
 	bDisableCollisionWhileCarried = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));

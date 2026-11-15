@@ -53,11 +53,15 @@ protected:
 
 	/** Optional socket on the carrier's skeletal mesh to attach to. If None or not found, attaches to the carrier root with HoldOffset. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Attachment")
-	FName AttachSocketName = NAME_None;
+	FName AttachSocketName = TEXT("Carry");
 
-	/** Relative location offset applied when attached to the carrier. */
+	/** Relative location offset applied when attached to the carrier root (no socket). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Attachment")
 	FVector HoldOffset = FVector(60.0f, 0.0f, 10.0f);
+
+	/** Relative location offset applied when attached to AttachSocketName. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Attachment")
+	FVector SocketHoldOffset = FVector::ZeroVector;
 
 	/** Relative rotation applied when attached to the carrier. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry|Attachment")

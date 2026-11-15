@@ -420,8 +420,14 @@ void URoutineComponent::UpdateRoutine(double ClockTime, float DeltaTime)
 
 	if (Index != StepIndex || FMath::Abs(AbsStart - StepStart) > SameStepTolerance)
 	{
+		// A step that repeats the running Act (same montage at the same spot, e.g. a single-step routine wrapping its cycle)
+		// keeps the montage going instead of restarting it.
+		const bool bContinueAct = Steps.IsValidIndex(StepIndex)
+			&& Steps[StepIndex].Action == ERoutineAction::Act && Steps[Index].Action == ERoutineAction::Act
+			&& Steps[StepIndex].Montage == Steps[Index].Montage && Steps[StepIndex].Target == Steps[Index].Target
+			&& IsStepMontagePlaying();
 		// Both calls can fire synchronous callbacks that destroy this NPC (EndPlay resets the steps).
-		EndStep();
+		EndStep(!bContinueAct);
 		if (!HasBegunPlay())
 		{
 			return;
@@ -735,6 +741,18 @@ void URoutineComponent::StartStep(int32 Index, double AbsStart, double AbsEnd, d
 	case ERoutineAction::Wait:
 		if (Target && FVector::Dist2D(Character->GetActorLocation(), Target->GetActorLocation()) > PositionTolerance)
 		{
+			// A montage carried over from the previous step (same Act) must not keep playing while walking to the spot.
+			if (IsStepMontagePlaying())
+			{
+				if (UAnimInstance* AnimInstance = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+				{
+					AnimInstance->Montage_Stop(MontageBlendOutTime, StepMontage);
+				}
+				if (!HasBegunPlay())
+				{
+					return;
+				}
+			}
 			const bool bIssued = IssueMove(Target->GetActorLocation(), 0.0);
 			if (!HasBegunPlay())
 			{
@@ -867,7 +885,14 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 			// montage instance must be this step's montage, so this only warns when it really moves the NPC off its target
 			// (it drifts further on every replay).
 			const USkeletalMeshComponent* Mesh = Character->GetMesh();
-			const UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+			UAnimInstance* AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+			// Loop the last section back to the first so the montage repeats until the step stops it. Replaying it on end
+			// would auto blend out 0.25 s before the end and blend back in, dipping into the idle pose on every repeat.
+			const int32 NumSections = StepMontage->GetNumSections();
+			if (AnimInstance && NumSections > 0 && AnimInstance->Montage_IsPlaying(StepMontage))
+			{
+				AnimInstance->Montage_SetNextSection(StepMontage->GetSectionName(NumSections - 1), StepMontage->GetSectionName(0), StepMontage);
+			}
 			const FAnimMontageInstance* RootMotionInstance = AnimInstance ? AnimInstance->GetRootMotionMontageInstance() : nullptr;
 			if (RootMotionInstance && RootMotionInstance->Montage == StepMontage && Mesh->IsPlayingRootMotion())
 			{
@@ -939,7 +964,7 @@ bool URoutineComponent::IsStepMontagePlaying() const
 	return AnimInstance && StepMontage && AnimInstance->Montage_IsPlaying(StepMontage);
 }
 
-void URoutineComponent::EndStep()
+void URoutineComponent::EndStep(bool bStopMontage)
 {
 	if (!Steps.IsValidIndex(StepIndex))
 	{
@@ -956,7 +981,7 @@ void URoutineComponent::EndStep()
 		}
 	}
 	bMovePending = false;
-	if (StepMontage)
+	if (StepMontage && bStopMontage)
 	{
 		const ACharacter* Character = GetCharacter();
 		const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;

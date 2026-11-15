@@ -6,7 +6,9 @@
 #include "Interaction/RollableObject.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "TimerManager.h"
@@ -194,6 +196,22 @@ void UNpcVisionWatcherComponent::HandleInstantMagicSuspicionQuery(APawn* PlayerP
 	}
 }
 
+namespace
+{
+	FVector GetViewPoint(const AActor* Actor, FName SocketName, float HeightOffset)
+	{
+		if (const ACharacter* Character = Cast<ACharacter>(Actor))
+		{
+			const USkeletalMeshComponent* Mesh = Character->GetMesh();
+			if (!SocketName.IsNone() && Mesh && Mesh->DoesSocketExist(SocketName))
+			{
+				return Mesh->GetSocketLocation(SocketName);
+			}
+		}
+		return Actor->GetActorLocation() + FVector(0.0f, 0.0f, HeightOffset);
+	}
+}
+
 bool UNpcVisionWatcherComponent::CheckPlayerInSight(APawn* PlayerPawn) const
 {
 	UWorld* World = GetWorld();
@@ -203,8 +221,8 @@ bool UNpcVisionWatcherComponent::CheckPlayerInSight(APawn* PlayerPawn) const
 		return false;
 	}
 
-	const FVector EyeLocation = Owner->GetActorLocation() + FVector(0.0f, 0.0f, EyeHeightOffset);
-	const FVector TargetLocation = PlayerPawn->GetActorLocation() + FVector(0.0f, 0.0f, TargetHeightOffset);
+	const FVector EyeLocation = GetViewPoint(Owner, EyeSocketName, EyeHeightOffset);
+	const FVector TargetLocation = GetViewPoint(PlayerPawn, TargetSocketName, TargetHeightOffset);
 	const FVector ForwardDir = Owner->GetActorForwardVector().GetSafeNormal();
 
 	const FVector ToTarget = TargetLocation - EyeLocation;
