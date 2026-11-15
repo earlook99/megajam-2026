@@ -3,6 +3,8 @@
 #include "UI/GameSettingsSubsystem.h"
 #include "UI/UISettings.h"
 #include "Story/DialogueSubsystem.h"
+#include "VFX/ScentTrailActor.h"
+#include "VFX/DreamAuraActor.h"
 #include "LittleGod.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
@@ -241,6 +243,7 @@ void UGameSettingsSubsystem::PlayBGM(USoundBase* InSound, float FadeInDuration)
 		{
 			ActiveBGMComponent->Play();
 		}
+		UE_LOG(LogLittleGod, Log, TEXT("PlayBGM: Playing '%s' (FadeIn: %.2f)."), *InSound->GetName(), FadeInDuration);
 	}
 
 	CurrentBGMSound = InSound;
@@ -434,25 +437,26 @@ void UGameSettingsSubsystem::UpdateLevelBGM(UWorld* World)
 	}
 
 	const FString MapName = World->GetMapName();
+	const FString CleanLevelName = UGameplayStatics::GetCurrentLevelName(World, true);
 	USoundBase* DesiredBGM = nullptr;
 
-	if (MapName.Contains(TEXT("MainMenu")))
+	if (MapName.Contains(TEXT("MainMenu")) || CleanLevelName.Contains(TEXT("MainMenu")))
 	{
 		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_MainMenu.BGM_MainMenu"));
 	}
-	else if (MapName.Contains(TEXT("Sun")))
+	else if (MapName.Contains(TEXT("Sun")) || CleanLevelName.Contains(TEXT("Sun")))
 	{
 		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_SunCalamity.BGM_SunCalamity"));
 	}
-	else if (MapName.Contains(TEXT("Snow")))
+	else if (MapName.Contains(TEXT("Snow")) || CleanLevelName.Contains(TEXT("Snow")))
 	{
 		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_SnowCalamity.BGM_SnowCalamity"));
 	}
-	else if (MapName.Contains(TEXT("Wind")))
+	else if (MapName.Contains(TEXT("Wind")) || CleanLevelName.Contains(TEXT("Wind")))
 	{
 		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_WindCalamity.BGM_WindCalamity"));
 	}
-	else if (MapName.Contains(TEXT("BabyGodRoom")) || MapName.Contains(TEXT("Room")))
+	else if (MapName.Contains(TEXT("BabyGodRoom")) || MapName.Contains(TEXT("Room")) || CleanLevelName.Contains(TEXT("BabyGodRoom")) || CleanLevelName.Contains(TEXT("Room")))
 	{
 		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_BabyRoom.BGM_BabyRoom"));
 	}
@@ -472,15 +476,43 @@ void UGameSettingsSubsystem::UpdateLevelBGM(UWorld* World)
 	PlayBGM(DesiredBGM, 1.5f);
 }
 
+void UGameSettingsSubsystem::NotifyLevelStarted(UWorld* World)
+{
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	if (World->GetGameInstance() != GetGameInstance())
+	{
+		return;
+	}
+
+	ApplyAudioSettings();
+	BindDialogueSubsystem(World);
+	UpdateLevelAmbience(World);
+	UpdateLevelBGM(World);
+
+	const FString CleanLevelName = UGameplayStatics::GetCurrentLevelName(World, true);
+	if (CleanLevelName.Contains(TEXT("Sun")))
+	{
+		if (!UGameplayStatics::GetActorOfClass(World, AScentTrailActor::StaticClass()))
+		{
+			World->SpawnActor<AScentTrailActor>();
+		}
+	}
+	else if (CleanLevelName.Contains(TEXT("BabyGodRoom")) || CleanLevelName.Contains(TEXT("Room")))
+	{
+		if (!UGameplayStatics::GetActorOfClass(World, ADreamAuraActor::StaticClass()))
+		{
+			World->SpawnActor<ADreamAuraActor>();
+		}
+	}
+}
+
 void UGameSettingsSubsystem::HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
 {
-	if (World && World == GetWorld() && World->IsGameWorld())
-	{
-		ApplyAudioSettings();
-		BindDialogueSubsystem(World);
-		UpdateLevelAmbience(World);
-		UpdateLevelBGM(World);
-	}
+	NotifyLevelStarted(World);
 }
 
 void UGameSettingsSubsystem::SaveSettings()

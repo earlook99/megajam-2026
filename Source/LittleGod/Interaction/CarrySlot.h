@@ -9,6 +9,7 @@
 
 class USceneComponent;
 class USphereComponent;
+class UStaticMeshComponent;
 class UInteractableComponent;
 class ACarryableObject;
 class ARollableObject;
@@ -28,6 +29,8 @@ class LITTLEGOD_API ACarrySlot : public AActor, public IInteractable
 
 public:
 	ACarrySlot();
+
+	virtual void Tick(float DeltaTime) override;
 
 	/** Fired when an item is placed into this slot. */
 	UPROPERTY(BlueprintAssignable, Category = "CarrySlot|Events")
@@ -57,6 +60,18 @@ protected:
 	/** Transform point where a placed ACarryableObject snaps and attaches. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<USceneComponent> SnapPoint;
+
+	/** Rising steam visual mesh active when boiling cooking pot is placed. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "CarrySlot|VFX")
+	TObjectPtr<UStaticMeshComponent> SteamVFXMesh;
+
+	/** Dynamic billowing steam puffs animated in Tick. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> SteamPuffs;
+
+	/** Returns true if this slot currently holds a boiling pot (Pot tag or PotOnStove). */
+	UFUNCTION(BlueprintPure, Category = "CarrySlot|VFX")
+	bool IsBoilingPot() const;
 
 	/** Interactable component that displays the placement prompt when the player approaches while holding a matching item. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -203,6 +218,14 @@ public:
 	/** Returns the interactable component. */
 	UFUNCTION(BlueprintPure, Category = "CarrySlot")
 	UInteractableComponent* GetInteractableComponent() const { return InteractableComponent; }
+
+	/** Returns the required item tag. */
+	UFUNCTION(BlueprintPure, Category = "CarrySlot")
+	FName GetRequiredItemTag() const { return RequiredItemTag; }
+
+	/** Returns the story flag effect applied when an item is placed. */
+	UFUNCTION(BlueprintPure, Category = "CarrySlot")
+	const FString& GetOnPlacedEffect() const { return OnPlacedEffect; }
 
 	// ~Begin Setters
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")

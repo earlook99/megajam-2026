@@ -11,13 +11,15 @@
 #include "Kismet/GameplayStatics.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/AudioComponent.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 
 ACarrySlot::ACarrySlot()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -51,6 +53,19 @@ ACarrySlot::ACarrySlot()
 	PlacedLoopAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("PlacedLoopAudioComponent"));
 	PlacedLoopAudioComponent->SetupAttachment(SceneRoot);
 	PlacedLoopAudioComponent->bAutoActivate = false;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	SteamVFXMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SteamVFXMesh"));
+	SteamVFXMesh->SetupAttachment(SnapPoint);
+	if (SphereFinder.Succeeded())
+	{
+		SteamVFXMesh->SetStaticMesh(SphereFinder.Object);
+	}
+	SteamVFXMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 35.0f));
+	SteamVFXMesh->SetRelativeScale3D(FVector(0.28f, 0.28f, 0.45f));
+	SteamVFXMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SteamVFXMesh->SetCastShadow(false);
+	SteamVFXMesh->SetVisibility(false);
 }
 
 void ACarrySlot::BeginPlay()
@@ -182,6 +197,130 @@ void ACarrySlot::BeginPlay()
 	{
 		PlaceObject(InitialPlacedObject, nullptr, false, false);
 	}
+
+	const bool bIsPotSlot = (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove")));
+	if (bIsPotSlot && SteamPuffs.Num() == 0 && SnapPoint)
+	{
+		UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UMaterialInterface* MistMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/Chapters/Wind/M_WindMist.M_WindMist"));
+		if (!MistMat)
+		{
+			MistMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Game/LookDev/Materials/MI_WC_Cloud.MI_WC_Cloud"));
+		}
+
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const FName PuffName = *FString::Printf(TEXT("SteamPuff_%d"), i);
+			UStaticMeshComponent* Puff = NewObject<UStaticMeshComponent>(this, PuffName);
+			if (Puff)
+			{
+				Puff->RegisterComponent();
+				Puff->AttachToComponent(SnapPoint, FAttachmentTransformRules::KeepRelativeTransform);
+				if (SphereMesh)
+				{
+					Puff->SetStaticMesh(SphereMesh);
+				}
+				if (MistMat)
+				{
+					UMaterialInstanceDynamic* DynMat = UMaterialInstanceDynamic::Create(MistMat, this);
+					if (DynMat)
+					{
+						DynMat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(1.0f, 1.0f, 1.0f, 0.45f));
+						DynMat->SetScalarParameterValue(TEXT("Opacity"), 0.35f);
+						Puff->SetMaterial(0, DynMat);
+					}
+					else
+					{
+						Puff->SetMaterial(0, MistMat);
+					}
+				}
+				Puff->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Puff->SetCastShadow(false);
+				Puff->SetVisibility(false);
+				SteamPuffs.Add(Puff);
+			}
+		}
+	}
+}
+
+void ACarrySlot::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (SteamVFXMesh)
+	{
+		SteamVFXMesh->SetVisibility(false);
+	}
+
+	const bool bBoiling = IsBoilingPot();
+	if (!bBoiling)
+	{
+		for (UStaticMeshComponent* Puff : SteamPuffs)
+		{
+			if (Puff && Puff->IsVisible())
+			{
+				Puff->SetVisibility(false);
+			}
+		}
+		return;
+	}
+
+	const float TimeSec = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	const int32 NumPuffs = SteamPuffs.Num();
+	for (int32 i = 0; i < NumPuffs; ++i)
+	{
+		UStaticMeshComponent* Puff = SteamPuffs[i];
+		if (!Puff)
+		{
+			continue;
+		}
+
+		const float Phase = (TimeSec * 0.65f) + (float)i / (float)FMath::Max(1, NumPuffs);
+		const float Cycle = FMath::Fmod(Phase, 1.0f);
+
+		const float Z = FMath::Lerp(55.0f, 150.0f, Cycle);
+		const float SwayX = FMath::Sin(TimeSec * 2.6f + i * 1.5f) * (12.0f * Cycle);
+		const float SwayY = FMath::Cos(TimeSec * 2.0f + i * 1.8f) * (12.0f * Cycle);
+
+		const float ScaleEnvelope = FMath::Sin(Cycle * PI);
+		const float ScaleBase = FMath::Lerp(0.25f, 0.58f, Cycle) * ScaleEnvelope;
+		const FVector Scale3D(ScaleBase, ScaleBase, ScaleBase * 0.85f);
+
+		Puff->SetRelativeLocation(FVector(SwayX, SwayY, Z));
+		Puff->SetRelativeScale3D(Scale3D);
+
+		if (!Puff->IsVisible())
+		{
+			Puff->SetVisibility(true);
+		}
+	}
+}
+
+bool ACarrySlot::IsBoilingPot() const
+{
+	const bool bIsPotSlot = (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove")));
+	if (!bIsPotSlot)
+	{
+		return false;
+	}
+
+	if (PlacedObject.IsValid())
+	{
+		return true;
+	}
+
+	if (const UGameInstance* GI = GetGameInstance())
+	{
+		if (const UStoryStateSubsystem* Story = GI->GetSubsystem<UStoryStateSubsystem>())
+		{
+			if (Story->HasFlag(TEXT("Sun_PotOnStove")))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 void ACarrySlot::OnOverlapSphereBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
@@ -434,7 +573,8 @@ bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApp
 	if (PlacedLoopAudioComponent)
 	{
 		USoundBase* Loop = PlacedLoopSound ? PlacedLoopSound.Get() : nullptr;
-		if (!Loop && (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove"))))
+		const bool bIsBoilingPot = (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove")));
+		if (!Loop && bIsBoilingPot)
 		{
 			Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Sun_PotBoil.SFX_Sun_PotBoil"));
 		}
@@ -442,6 +582,10 @@ bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApp
 		{
 			PlacedLoopAudioComponent->SetSound(Loop);
 			PlacedLoopAudioComponent->FadeIn(1.0f);
+		}
+		if (SteamVFXMesh && bIsBoilingPot)
+		{
+			SteamVFXMesh->SetVisibility(true);
 		}
 	}
 
@@ -487,7 +631,8 @@ bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bo
 	if (PlacedLoopAudioComponent)
 	{
 		USoundBase* Loop = PlacedLoopSound ? PlacedLoopSound.Get() : nullptr;
-		if (!Loop && (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove"))))
+		const bool bIsBoilingPot = (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove")));
+		if (!Loop && bIsBoilingPot)
 		{
 			Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Sun_PotBoil.SFX_Sun_PotBoil"));
 		}
@@ -495,6 +640,10 @@ bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bo
 		{
 			PlacedLoopAudioComponent->SetSound(Loop);
 			PlacedLoopAudioComponent->FadeIn(1.0f);
+		}
+		if (SteamVFXMesh && bIsBoilingPot)
+		{
+			SteamVFXMesh->SetVisibility(true);
 		}
 	}
 
@@ -509,6 +658,19 @@ void ACarrySlot::NotifyItemRemoved(ACarryableObject* Object, AActor* Remover)
 	}
 
 	PlacedObject.Reset();
+
+	if (SteamVFXMesh)
+	{
+		SteamVFXMesh->SetVisibility(false);
+	}
+
+	for (UStaticMeshComponent* Puff : SteamPuffs)
+	{
+		if (Puff)
+		{
+			Puff->SetVisibility(false);
+		}
+	}
 
 	if (PlacedLoopAudioComponent && PlacedLoopAudioComponent->IsPlaying())
 	{

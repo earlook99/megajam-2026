@@ -9,6 +9,7 @@
 
 class UStaticMeshComponent;
 class UInteractableComponent;
+class UPointLightComponent;
 class ACarrySlot;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCarryStateChangedSignature, ACarryableObject*, CarryableObject, AActor*, Interactor);
@@ -46,6 +47,10 @@ protected:
 	/** Interactable component that displays the pickup prompt and handles interaction range. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInteractableComponent> InteractableComponent;
+
+	/** Cantrip minor magic glow active while this object is lifted and carried. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Carry|VFX")
+	TObjectPtr<UPointLightComponent> MagicGlowLight;
 
 	/** Tag identifying the kind of item (e.g. "Bone", "Pot", "Lantern"). Checked by ACarrySlot. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Carry")

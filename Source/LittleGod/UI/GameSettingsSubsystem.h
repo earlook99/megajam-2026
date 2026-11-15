@@ -89,6 +89,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
 	bool IsPlayingRecoveryBGM() const { return bIsPlayingRecoveryBGM; }
 
+	/** Called when a level has started play to apply audio settings and start level BGM/ambience. */
+	void NotifyLevelStarted(UWorld* World);
+
 	/** Returns the currently playing or requested BGM asset. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
 	USoundBase* GetCurrentBGM() const { return CurrentBGMSound; }

@@ -9,6 +9,7 @@
 class USceneComponent;
 class USkeletalMeshComponent;
 class AWindShipDirector;
+class UNiagaraComponent;
 
 /**
  * Wind God sky puppet driven by AWindShipDirector's gust phases.
@@ -43,6 +44,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WindGod|Components")
 	TObjectPtr<USkeletalMeshComponent> Mesh;
+
+	/** Watercolor wind streaks streaming from the Wind God's mouth during the blow phase. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "WindGod|Components")
+	TObjectPtr<UNiagaraComponent> BreathNiagaraComponent;
 
 	// -------------------------------------------------------------------------
 	// References

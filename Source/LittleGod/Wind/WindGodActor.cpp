@@ -3,8 +3,13 @@
 #include "Wind/WindGodActor.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Wind/WindShipDirector.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWindGod, Log, All);
@@ -37,6 +42,12 @@ AWindGodActor::AWindGodActor()
 	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	Mesh->bEnableUpdateRateOptimizations = false;
 	Mesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, -PivotHeight), FRotator(0.0f, MeshYaw, 0.0f));
+
+	BreathNiagaraComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("BreathNiagaraComponent"));
+	BreathNiagaraComponent->SetupAttachment(Pivot);
+	BreathNiagaraComponent->SetRelativeLocation(FVector(110.0f, 0.0f, 20.0f));
+	BreathNiagaraComponent->SetRelativeRotation(FRotator(0.0f, 0.0f, 0.0f));
+	BreathNiagaraComponent->SetAutoActivate(false);
 }
 
 void AWindGodActor::OnConstruction(const FTransform& Transform)
@@ -71,6 +82,17 @@ void AWindGodActor::BeginPlay()
 	else
 	{
 		UE_LOG(LogWindGod, Warning, TEXT("%s: no AWindShipDirector in the level, the wind god stays idle."), *GetName());
+	}
+
+	if (BreathNiagaraComponent)
+	{
+		UNiagaraSystem* StreakSys = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Game/Chapters/Wind/NS_WindStreaks.NS_WindStreaks"));
+		if (StreakSys)
+		{
+			BreathNiagaraComponent->SetAsset(StreakSys);
+		}
+		BreathNiagaraComponent->SetVariableVec3(TEXT("WindVelocity"), FVector(1400.0f, 0.0f, -120.0f));
+		BreathNiagaraComponent->SetVariableVec3(TEXT("BoxSize"), FVector(60.0f, 60.0f, 60.0f));
 	}
 }
 
@@ -109,13 +131,32 @@ void AWindGodActor::Tick(float DeltaSeconds)
 		Cheek = 1.0f - (1.0f - BlowEndCheek) * (1.0f - FMath::Square(1.0f - Alpha));
 		Eyes = FMath::Min(FMath::Clamp(Elapsed / CloseTime, 0.0f, 1.0f), FMath::Clamp(Remaining / OpenTime, 0.0f, 1.0f));
 		Lean = FMath::Lerp(-InhaleLeanBackDeg, BlowLeanForwardDeg, Smooth(Elapsed / FMath::Min(LeanSwingTime, Duration)));
+
+		if (BreathNiagaraComponent)
+		{
+			const float Intensity = Director->GetCurrentGustIntensity();
+			if (!BreathNiagaraComponent->IsActive())
+			{
+				BreathNiagaraComponent->Activate(true);
+			}
+			BreathNiagaraComponent->SetVisibility(true);
+			BreathNiagaraComponent->SetVariableFloat(TEXT("SpawnRate"), FMath::Lerp(25.0f, 85.0f, Intensity));
+		}
 		break;
 	}
 	case EGustPhase::Subside:
+		if (BreathNiagaraComponent && BreathNiagaraComponent->IsActive())
+		{
+			BreathNiagaraComponent->Deactivate();
+		}
 		Cheek = BlowEndCheek * (1.0f - Smooth(Alpha));
 		Lean = BlowLeanForwardDeg * (1.0f - Smooth(Alpha));
 		break;
 	default:
+		if (BreathNiagaraComponent && BreathNiagaraComponent->IsActive())
+		{
+			BreathNiagaraComponent->Deactivate();
+		}
 		break;
 	}
 

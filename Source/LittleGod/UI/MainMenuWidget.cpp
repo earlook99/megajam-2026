@@ -129,6 +129,18 @@ void UMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			USoundBase* MainMenuBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_MainMenu.BGM_MainMenu"));
+			if (MainMenuBGM)
+			{
+				Settings->PlayBGM(MainMenuBGM, 1.0f);
+			}
+		}
+	}
+
 	if (StartButton)
 	{
 		StartButton->OnClicked.AddUniqueDynamic(this, &UMainMenuWidget::HandleStartClicked);

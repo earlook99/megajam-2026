@@ -11,6 +11,7 @@ class USceneComponent;
 class USphereComponent;
 class UStaticMeshComponent;
 class UInteractableComponent;
+class UPointLightComponent;
 class ACarrySlot;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnRollStateChangedSignature, ARollableObject*, RollableObject, bool, bIsRolling);
@@ -71,6 +72,10 @@ protected:
 	/** Audio component for looping rolling sounds. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<class UAudioComponent> RollAudioComponent;
+
+	/** Cantrip minor magic glow active while this object is being rolled by the player. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Rolling|VFX")
+	TObjectPtr<UPointLightComponent> MagicGlowLight;
 
 	/** Looping sound played while rolling along the ground. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Audio")

@@ -7,6 +7,7 @@
 #include "Story/StoryStateSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/Character.h"
@@ -26,6 +27,15 @@ ACarryableObject::ACarryableObject()
 	InteractableComponent = CreateDefaultSubobject<UInteractableComponent>(TEXT("InteractableComponent"));
 	InteractableComponent->SetupAttachment(MeshComponent);
 	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
+
+	MagicGlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MagicGlowLight"));
+	MagicGlowLight->SetupAttachment(MeshComponent);
+	MagicGlowLight->SetRelativeLocation(FVector(0.0f, 0.0f, 25.0f));
+	MagicGlowLight->SetIntensity(1400.0f);
+	MagicGlowLight->SetAttenuationRadius(280.0f);
+	MagicGlowLight->SetLightColor(FLinearColor(1.0f, 0.88f, 0.45f));
+	MagicGlowLight->SetCastShadows(false);
+	MagicGlowLight->SetVisibility(false);
 }
 
 void ACarryableObject::BeginPlay()
@@ -192,6 +202,11 @@ bool ACarryableObject::PickUp(AActor* Carrier)
 	bIsCarried = true;
 	CarrierActor = Carrier;
 
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(true);
+	}
+
 	if (InteractableComponent)
 	{
 		InteractableComponent->SetPromptFocused(false);
@@ -215,6 +230,11 @@ void ACarryableObject::DropAtLocation(const FVector& DropLocation, const FRotato
 	bIsCarried = false;
 	CarrierActor.Reset();
 	CurrentSlot.Reset();
+
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(false);
+	}
 
 	if (MeshComponent)
 	{
@@ -266,6 +286,11 @@ void ACarryableObject::NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer)
 	bIsCarried = false;
 	CarrierActor.Reset();
 	CurrentSlot = Slot;
+
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(false);
+	}
 
 	if (USceneComponent* TargetSnapPoint = Slot->GetSnapPoint())
 	{

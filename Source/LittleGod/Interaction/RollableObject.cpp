@@ -9,6 +9,7 @@
 #include "Wind/WindShipDirector.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
@@ -53,6 +54,15 @@ ARollableObject::ARollableObject()
 	RollAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("RollAudioComponent"));
 	RollAudioComponent->SetupAttachment(SceneRoot);
 	RollAudioComponent->bAutoActivate = false;
+
+	MagicGlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MagicGlowLight"));
+	MagicGlowLight->SetupAttachment(SceneRoot);
+	MagicGlowLight->SetRelativeLocation(FVector(0.0f, 0.0f, 35.0f));
+	MagicGlowLight->SetIntensity(1600.0f);
+	MagicGlowLight->SetAttenuationRadius(350.0f);
+	MagicGlowLight->SetLightColor(FLinearColor(1.0f, 0.88f, 0.45f));
+	MagicGlowLight->SetCastShadows(false);
+	MagicGlowLight->SetVisibility(false);
 
 	RollPromptText = NSLOCTEXT("Rolling", "RollPrompt", "Roll");
 	StopRollPromptText = NSLOCTEXT("Rolling", "StopRollPrompt", "Let Go");
@@ -306,6 +316,10 @@ bool ARollableObject::StartRolling(AActor* Roller)
 
 	RollerActor = Roller;
 	bIsRolling = true;
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(true);
+	}
 	LastLocation = GetActorLocation();
 	LastRollerForwardAxis = Roller->GetActorForwardVector().GetSafeNormal2D();
 	if (LastRollerForwardAxis.IsNearlyZero())
@@ -408,6 +422,11 @@ bool ARollableObject::StopRolling(bool bIntentionalRelease)
 
 	bIsRolling = false;
 	RollerActor.Reset();
+
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(false);
+	}
 
 	if (RollAudioComponent && RollAudioComponent->IsPlaying())
 	{
@@ -1200,6 +1219,10 @@ bool ARollableObject::PickUp(AActor* Carrier)
 
 	bIsCarried = true;
 	CarrierActor = Carrier;
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(true);
+	}
 	UpdatePromptText();
 
 	return true;
@@ -1246,6 +1269,10 @@ void ARollableObject::Drop(const FVector& DropLocation, const FRotator& DropRota
 
 	bIsCarried = false;
 	CarrierActor.Reset();
+	if (MagicGlowLight)
+	{
+		MagicGlowLight->SetVisibility(false);
+	}
 
 	if (CollisionComponent)
 	{
@@ -1347,6 +1374,10 @@ void ARollableObject::OnInteract_Implementation(AActor* Interactor)
 		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		bIsCarried = false;
 		CarrierActor.Reset();
+		if (MagicGlowLight)
+		{
+			MagicGlowLight->SetVisibility(false);
+		}
 		SetSimulatePhysicsState(false);
 
 		FVector StartPos = TiltRollStartLocation;
@@ -1504,6 +1535,10 @@ void ARollableObject::NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer)
 	{
 		bIsCarried = false;
 		CarrierActor.Reset();
+		if (MagicGlowLight)
+		{
+			MagicGlowLight->SetVisibility(false);
+		}
 	}
 
 	CurrentSlot = Slot;

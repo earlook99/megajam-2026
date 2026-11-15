@@ -13,6 +13,7 @@
 #include "LittleGod.h"
 #include "UI/PauseMenuWidget.h"
 #include "UI/FadeSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "UI/UISettings.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
@@ -28,6 +29,14 @@ void ALittleGodPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
+		if (UGameInstance* GI = GetGameInstance())
+		{
+			if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+			{
+				Settings->NotifyLevelStarted(GetWorld());
+			}
+		}
+
 		if (UFadeSubsystem* FadeSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFadeSubsystem>() : nullptr)
 		{
 			FadeSubsystem->NotifyLevelStarted(this);
