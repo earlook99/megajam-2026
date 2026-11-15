@@ -24,6 +24,35 @@ namespace
 	constexpr float BandTopFraction = 0.7f;
 	constexpr float BandMaxAlpha = 0.55f;
 
+	// A load hitch would otherwise jump the slide's motion and fades forward in one frame.
+	// High enough that ordinary low frame rates still run the slides in real time.
+	constexpr float MaxSlideDeltaSeconds = 0.1f;
+
+	/**
+	 * Ken Burns progress 0..1: constant speed, easing in and out only over the slide's fade time,
+	 * so the motion starts and stops while the picture fades (except at the end of a held last slide).
+	 */
+	float KenBurnsProgress(float Time, float Duration)
+	{
+		if (Duration <= 0.0f)
+		{
+			return 1.0f;
+		}
+		const float T = FMath::Clamp(Time, 0.0f, Duration);
+		const float Ramp = FMath::Min(SlideFadeSeconds, Duration * 0.5f);
+		const float PeakSpeed = 1.0f / (Duration - Ramp);
+		if (T < Ramp)
+		{
+			return PeakSpeed * T * T / (2.0f * Ramp);
+		}
+		if (T > Duration - Ramp)
+		{
+			const float Left = Duration - T;
+			return 1.0f - PeakSpeed * Left * Left / (2.0f * Ramp);
+		}
+		return PeakSpeed * (T - Ramp * 0.5f);
+	}
+
 	FSlateColor WithAlpha(float Alpha)
 	{
 		return FSlateColor(LittleGodUI::Caption().CopyWithNewOpacity(Alpha));
@@ -409,7 +438,7 @@ void UStorySlideWidget::ApplyKenBurns(const FStorySlide& Slide)
 	// Slate snaps vertices to whole pixels by default, which makes a slow zoom step a pixel at a time.
 	ImageWidget->SetPixelSnapping(EWidgetPixelSnapping::Disabled);
 
-	const float T = FMath::SmoothStep(0.0f, 1.0f, Slide.Duration > 0.0f ? SlideTime / Slide.Duration : 1.0f);
+	const float T = KenBurnsProgress(SlideTime, Slide.Duration);
 	const float Scale = FMath::Max(1.0f, FMath::Lerp(Slide.StartScale, Slide.EndScale, T));
 	const FVector2D Focus = FMath::Lerp(Slide.StartFocus, Slide.EndFocus, static_cast<double>(T));
 
@@ -472,7 +501,7 @@ void UStorySlideWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		return;
 	}
 
-	SlideTime += InDeltaTime;
+	SlideTime += FMath::Min(InDeltaTime, MaxSlideDeltaSeconds);
 
 	if (SkipPromptRemaining > 0.0f)
 	{
