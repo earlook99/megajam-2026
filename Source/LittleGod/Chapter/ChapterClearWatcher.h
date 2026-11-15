@@ -44,9 +44,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Chapter")
 	TObjectPtr<UStoryFlagComponent> StoryFlag;
 
-	/** Shown when there is no next chapter to transition to. */
+	/** Shown when the chapter is cleared. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Chapter")
 	TSubclassOf<UUserWidget> ClearWidgetClass;
+
+	/** Delay in seconds before transitioning to the next chapter after showing the clear widget. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chapter", meta = (ClampMin = "0.0"))
+	float TransitionDelay = 2.5f;
 
 private:
 	UFUNCTION()
@@ -55,4 +59,5 @@ private:
 	void ShowClearWidget();
 
 	bool bCleared = false;
+	FTimerHandle TransitionTimerHandle;
 };
