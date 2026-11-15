@@ -11,8 +11,10 @@
 #include "Components/PointLightComponent.h"
 #include "Components/AudioComponent.h"
 #include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
 #include "UI/GameSettingsSubsystem.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -29,30 +31,32 @@ AWindLantern::AWindLantern()
 	SocketHoldOffset = FVector(0.0f, 15.0f, 0.0f);
 	bDisableCollisionWhileCarried = true;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> LanternFinder(TEXT("/Game/Game/Props/Wind/SM_Wind_Lantern_01.SM_Wind_Lantern_01"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FireFinder(TEXT("/Game/Game/Props/Wind/SM_Wind_LanternFire_01.SM_Wind_LanternFire_01"));
 
-	if (MeshComponent && CylinderFinder.Succeeded())
+	// The lantern mesh is pivoted at its bounding-box centre (like the old placeholder cylinder), so lanterns already
+	// placed on tables and the hold offsets keep their height. At 0.5 it is 26 x 30 x 50 cm.
+	if (MeshComponent && LanternFinder.Succeeded())
 	{
-		MeshComponent->SetStaticMesh(CylinderFinder.Object);
-		MeshComponent->SetRelativeScale3D(FVector(0.18f, 0.18f, 0.28f));
+		MeshComponent->SetStaticMesh(LanternFinder.Object);
+		MeshComponent->SetRelativeScale3D(FVector(0.5f));
 	}
 
 	FlameMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FlameMesh"));
 	FlameMesh->SetupAttachment(MeshComponent);
-	if (SphereFinder.Succeeded())
+	if (FireFinder.Succeeded())
 	{
-		FlameMesh->SetStaticMesh(SphereFinder.Object);
+		FlameMesh->SetStaticMesh(FireFinder.Object);
 	}
-	FlameMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 15.0f));
-	FlameMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 0.55f));
+	// The fire mesh keeps the artist's frame, where the lantern centre sat 32.34 cm above its origin.
+	FlameMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -32.34f));
 	FlameMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FlameMesh->SetCastShadow(false);
 	FlameMesh->SetVisibility(false);
 
 	FlameLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FlameLight"));
 	FlameLight->SetupAttachment(MeshComponent);
-	FlameLight->SetRelativeLocation(FVector(0.0f, 0.0f, 35.0f));
+	FlameLight->SetRelativeLocation(FVector(0.0f, 0.0f, -5.0f));
 	FlameLight->SetIntensity(3000.0f);
 	FlameLight->SetAttenuationRadius(650.0f);
 	FlameLight->SetLightColor(FLinearColor(1.0f, 0.68f, 0.22f));
@@ -262,67 +266,84 @@ AWindCompassBinnacle::AWindCompassBinnacle()
 	SetRootComponent(SceneRoot);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WoodFinder(TEXT("/Game/Game/Props/Materials/MI_WC_Wood.MI_WC_Wood"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BoxFinder(TEXT("/Game/Game/Props/Wind/SM_Wind_CompassBox_01.SM_Wind_CompassBox_01"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DialFinder(TEXT("/Game/Game/Props/Wind/SM_Wind_CompassDial_01.SM_Wind_CompassDial_01"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> LidFinder(TEXT("/Game/Game/Props/Wind/SM_Wind_CompassLid_01.SM_Wind_CompassLid_01"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FireFinder(TEXT("/Game/Game/Props/Wind/SM_Wind_LanternFire_01.SM_Wind_LanternFire_01"));
 
+	// The artist made no stand, so the pedestal stays a wooden post (45 cm across, 100 cm tall).
 	PedestalMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PedestalMesh"));
 	PedestalMesh->SetupAttachment(SceneRoot);
 	if (CylinderFinder.Succeeded())
 	{
 		PedestalMesh->SetStaticMesh(CylinderFinder.Object);
 	}
+	if (WoodFinder.Succeeded())
+	{
+		PedestalMesh->SetMaterial(0, WoodFinder.Object);
+	}
 	PedestalMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f));
 	PedestalMesh->SetRelativeScale3D(FVector(0.45f, 0.45f, 1.0f));
 	PedestalMesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 
+	// Compass box, dial and lid share the artist's frame: box pivot at its centre, lid hinged along the box's -Y rim.
+	// Yaw 90 turns that hinge to the binnacle's +X side, so the lid opens away from the helmsman standing aft.
 	CompassBowlMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CompassBowlMesh"));
 	CompassBowlMesh->SetupAttachment(SceneRoot);
-	if (CylinderFinder.Succeeded())
+	if (BoxFinder.Succeeded())
 	{
-		CompassBowlMesh->SetStaticMesh(CylinderFinder.Object);
+		CompassBowlMesh->SetStaticMesh(BoxFinder.Object);
 	}
-	CompassBowlMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 108.0f));
-	CompassBowlMesh->SetRelativeScale3D(FVector(0.55f, 0.55f, 0.22f));
+	CompassBowlMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 112.2f));
+	CompassBowlMesh->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
 	CompassBowlMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	CompassDialMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CompassDialMesh"));
+	CompassDialMesh->SetupAttachment(CompassBowlMesh);
+	if (DialFinder.Succeeded())
+	{
+		CompassDialMesh->SetStaticMesh(DialFinder.Object);
+	}
+	CompassDialMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	// Hinge: (0, -20.9, 11.6) in the box frame, which the box's yaw 90 puts at (20.9, 0) above the box centre.
 	HoodPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HoodPivot"));
 	HoodPivot->SetupAttachment(SceneRoot);
-	HoodPivot->SetRelativeLocation(FVector(0.0f, 0.0f, 118.0f));
+	HoodPivot->SetRelativeLocation(FVector(20.9f, 0.0f, 123.8f));
+	HoodPivot->SetRelativeRotation(FRotator(0.0f, 90.0f, 0.0f));
 
 	HoodMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HoodMesh"));
 	HoodMesh->SetupAttachment(HoodPivot);
-	if (CubeFinder.Succeeded())
+	if (LidFinder.Succeeded())
 	{
-		HoodMesh->SetStaticMesh(CubeFinder.Object);
+		HoodMesh->SetStaticMesh(LidFinder.Object);
 	}
-	HoodMesh->SetRelativeLocation(FVector(-12.0f, 0.0f, 18.0f));
-	HoodMesh->SetRelativeScale3D(FVector(0.42f, 0.58f, 0.38f));
 	HoodMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	// The lamp is just the flame point in a box corner beside the dial; the lid closes over it.
 	CompassLampMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CompassLampMesh"));
 	CompassLampMesh->SetupAttachment(SceneRoot);
-	if (CylinderFinder.Succeeded())
-	{
-		CompassLampMesh->SetStaticMesh(CylinderFinder.Object);
-	}
-	CompassLampMesh->SetRelativeLocation(FVector(12.0f, 0.0f, 122.0f));
-	CompassLampMesh->SetRelativeScale3D(FVector(0.16f, 0.16f, 0.22f));
+	CompassLampMesh->SetRelativeLocation(FVector(-15.5f, 15.5f, 115.0f));
 	CompassLampMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	CompassFlameMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CompassFlameMesh"));
 	CompassFlameMesh->SetupAttachment(CompassLampMesh);
-	if (SphereFinder.Succeeded())
+	if (FireFinder.Succeeded())
 	{
-		CompassFlameMesh->SetStaticMesh(SphereFinder.Object);
+		CompassFlameMesh->SetStaticMesh(FireFinder.Object);
 	}
-	CompassFlameMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 25.0f));
-	CompassFlameMesh->SetRelativeScale3D(FVector(0.65f, 0.65f, 0.75f));
+	// The lamp point is on the box floor (dial level). The fire mesh base sits 16.6 cm above its origin; at 1.2x the
+	// flame stands on the lamp point, 7 cm tall, under the closed lid.
+	CompassFlameMesh->SetRelativeLocation(FVector(0.0f, 0.0f, -19.9f));
+	CompassFlameMesh->SetRelativeScale3D(FVector(1.2f));
 	CompassFlameMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CompassFlameMesh->SetCastShadow(false);
 	CompassFlameMesh->SetVisibility(false);
 
 	CompassLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("CompassLight"));
 	CompassLight->SetupAttachment(CompassLampMesh);
-	CompassLight->SetRelativeLocation(FVector(15.0f, 0.0f, 30.0f));
+	CompassLight->SetRelativeLocation(FVector(0.0f, 0.0f, 8.0f));
 	CompassLight->SetIntensity(3500.0f);
 	CompassLight->SetAttenuationRadius(550.0f);
 	CompassLight->SetLightColor(FLinearColor(1.0f, 0.75f, 0.28f));
@@ -416,8 +437,9 @@ void AWindCompassBinnacle::RefreshVisualState()
 {
 	if (HoodPivot)
 	{
-		// Open = tilted back (-55 deg pitch), Closed = covering the compass lamp (0 deg)
-		HoodPivot->SetRelativeRotation(bIsHoodClosed ? FRotator(0.0f, 0.0f, 0.0f) : FRotator(-55.0f, 0.0f, 0.0f));
+		// Closed lies flat over the box. Open is the artist's pose: roll swings the lid 124.25 deg up about the
+		// hinge (roll applies before the yaw 90 that aligns the box frame), leaning it past upright away from the helm.
+		HoodPivot->SetRelativeRotation(bIsHoodClosed ? FRotator(0.0f, 90.0f, 0.0f) : FRotator(0.0f, 90.0f, -124.25f));
 	}
 	if (CompassFlameMesh)
 	{
