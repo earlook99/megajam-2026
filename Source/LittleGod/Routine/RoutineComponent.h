@@ -85,6 +85,12 @@ public:
 	void SetFrozen(bool bInFrozen);
 	void MarkReselectRoutine() { bReselect = true; }
 
+	/**
+	 * The NPC speaking in a dialogue: while frozen, its routine and movement stay paused but it keeps animating.
+	 * Its facing before the dialogue is restored once the routine resumes an in-place step (Act or Wait).
+	 */
+	void SetTalking(bool bInTalking);
+
 protected:
 
 	virtual void BeginPlay() override;
@@ -177,6 +183,9 @@ private:
 
 	bool bSuspended = false;
 	bool bFrozen = false;
+	bool bTalking = false;
+	bool bRestoreYaw = false;
+	float RestoreYaw = 0.f;
 	float SavedTimeDilation = 1.f;
 	bool bMovePaused = false;
 	FAIRequestID PausedRequestId;

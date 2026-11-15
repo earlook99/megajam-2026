@@ -9,6 +9,7 @@ class UInteractableComponent;
 class UStoryStateSubsystem;
 class UDialogueSubsystem;
 class UStorySequenceSubsystem;
+class UAnimMontage;
 
 USTRUCT(BlueprintType)
 struct FDialogueStartEntry
@@ -54,6 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue")
 	FString AutoStartCondition;
 
+	/** How fast a Character owner turns to face the player while its dialogue runs, in degrees per second. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Dialogue", meta=(ClampMin="1.0"))
+	float TalkTurnRateDegrees = 360.f;
+
 	/**
 	 * Starts the first matching entry. Returns false if nothing matched or the dialogue could not start.
 	 * Called from an OnDialogueEnded listener, the start is queued: true means "queued", and the entry is
@@ -66,8 +71,16 @@ protected:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+
+	UFUNCTION()
+	void HandleDialogueStarted();
+
+	/** The owner's dialogue began: keep it animating through the routine freeze, play the talk gesture and turn to the player. */
+	void BeginTalking();
+	void EndTalking();
 
 	UFUNCTION()
 	void HandleInteracted(AActor* Interactor);
@@ -92,4 +105,11 @@ private:
 	FTimerHandle AutoStartTimer;
 	bool bAutoConditionHeld = false;
 	bool bAutoStartPending = false;
+
+	/** Set before StartDialogue: the next OnDialogueStarted is this component's dialogue (it may start later if queued). */
+	bool bTalkPending = false;
+	bool bTalking = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> TalkMontage;
 };

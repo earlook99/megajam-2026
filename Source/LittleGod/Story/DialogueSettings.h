@@ -7,6 +7,7 @@
 class UUserWidget;
 class UInputMappingContext;
 class UInputAction;
+class UAnimMontage;
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Dialogue"))
 class UDialogueSettings : public UDeveloperSettings
@@ -29,4 +30,8 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category="Dialogue")
 	bool bShowChosenChoiceAsLine = false;
+
+	/** Looping gesture the NPC that started a dialogue plays while it lasts; the one whose skeleton matches the NPC's mesh is used. */
+	UPROPERTY(Config, EditAnywhere, Category="Dialogue")
+	TArray<TSoftObjectPtr<UAnimMontage>> TalkMontages;
 };

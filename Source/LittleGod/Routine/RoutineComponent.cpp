@@ -192,7 +192,14 @@ void URoutineComponent::SetFrozen(bool bInFrozen)
 			bMovePaused = true;
 		}
 		SavedTimeDilation = Owner->CustomTimeDilation;
-		Owner->CustomTimeDilation = 0.f;
+		if (!bTalking)
+		{
+			Owner->CustomTimeDilation = 0.f;
+		}
+		else if (UCharacterMovementComponent* Movement = Owner->GetCharacterMovement())
+		{
+			Movement->StopMovementImmediately();
+		}
 	}
 	else
 	{
@@ -206,6 +213,41 @@ void URoutineComponent::SetFrozen(bool bInFrozen)
 				PathFollowing->ResumeMove(PausedRequestId);
 			}
 		}
+	}
+}
+
+void URoutineComponent::SetTalking(bool bInTalking)
+{
+	if (bTalking == bInTalking)
+	{
+		return;
+	}
+	bTalking = bInTalking;
+
+	ACharacter* Owner = GetCharacter();
+	if (Owner && bTalking && !bRestoreYaw)
+	{
+		// A dialogue that follows straight on keeps the facing from before the first one.
+		RestoreYaw = Owner->GetActorRotation().Yaw;
+	}
+	bRestoreYaw = !bTalking && Owner;
+
+	if (!bFrozen || !Owner)
+	{
+		return;
+	}
+	// Already frozen: SavedTimeDilation holds the unfrozen value, so swap between it and a full stop.
+	if (bTalking)
+	{
+		Owner->CustomTimeDilation = SavedTimeDilation;
+		if (UCharacterMovementComponent* Movement = Owner->GetCharacterMovement())
+		{
+			Movement->StopMovementImmediately();
+		}
+	}
+	else
+	{
+		Owner->CustomTimeDilation = 0.f;
 	}
 }
 
@@ -842,6 +884,23 @@ void URoutineComponent::TickStep(double ClockTime, float DeltaTime)
 		}
 	}
 	const ERoutineAction Action = Steps[StepIndex].Action;
+
+	// After a dialogue turned the NPC to the player, an in-place step turns it back. Steps that set their own facing
+	// (LookAt, moving, catching up) take over instead.
+	if (bRestoreYaw)
+	{
+		if ((Action == ERoutineAction::Act || Action == ERoutineAction::Wait) && StepPhase == EStepPhase::Doing)
+		{
+			FRotator Rotation = Character->GetActorRotation();
+			Rotation.Yaw = FMath::FixedTurn(Rotation.Yaw, RestoreYaw, TurnRateDegrees * DeltaTime);
+			Character->SetActorRotation(Rotation);
+			bRestoreYaw = !FMath::IsNearlyZero(FMath::FindDeltaAngleDegrees(Rotation.Yaw, RestoreYaw), 0.5f);
+		}
+		else
+		{
+			bRestoreYaw = false;
+		}
+	}
 
 	switch (Action)
 	{
