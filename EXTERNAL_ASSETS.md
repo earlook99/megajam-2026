@@ -76,7 +76,103 @@
 
 ---
 
-## 2. Tools Used
+## 2. Third-Party Animations
+
+All clips below are retargeted onto the team's villager meshes (`SK_VillagerChild`, `SK_VillagerAdult`) and stored under each source's folder, outside `Content/Game/`. Only the retargeted clips are in the project; the original source clips are not included.
+
+### 2.1 Children Animations (SoerGame)
+- **Source**: Fab, paid ([listing](https://www.fab.com/listings/4719fa13-929e-46b0-8dc9-5e6407d53fcd))
+- **License**: Fab Standard License
+- **Import Location**: `Content/ChildrenAnimations/Retargeted/Child/`
+
+| Source Clip | Retargeted To | In-Game Role |
+| :--- | :--- | :--- |
+| `AS_HideAndSeek` | Child | Hide-and-seek: hiding, getting up from the barrel |
+| `AS_HideAndSeek2` | Child | Hide-and-seek: seeker looking around |
+| `AS_CountsAndGoesToSeek` | Child | Counting with eyes covered |
+| `AS_SmallChildRunning` | Child | Playing while exhausted (Sun) |
+| `AS_Jumping` | Child | Cheering |
+| `AS_Laughs2` | Child | Finding and pointing |
+| `AS_DrawingOnAsphalt` | Child | Drawing on the ground |
+| `AS_LittleGirl` | Child | Ending: standing and waiting |
+
+### 2.2 Pirate Animations (SoerGame)
+- **Source**: Fab, paid ([listing](https://www.fab.com/listings/26f516a0-f151-44d2-9ebe-78d7121e55de))
+- **License**: Fab Standard License
+- **Import Location**: `Content/PirateAnimations/Retargeted/Adult/`
+
+| Source Clip | Retargeted To | In-Game Role |
+| :--- | :--- | :--- |
+| `AS_CaptainOnBridge`, `AS_PipeSmoke` | Adult | Common idle |
+| `AS_SteeringTheHelm`, `AS_SteeringTheHelm2`, `AS_HeavyTurn` | Adult | Father: steering the helm |
+| `AS_RopePull2` | Adult | Sail hand: pulling the rope |
+| `AS_DrunkPirateSitting` | Adult | Sun parents: dozing while seated |
+| `AS_SpyglassDiscovery` | Adult | Pointing |
+| `AS_ManOverboard` | Adult | Calling out / shouting |
+| `AS_BarWipe` | Adult | Sun mother: cooking |
+| `AS_HorizonLook` | Adult | Wind sailor: looking into the distance |
+| `AS_DeckWash` | Adult | After the storm: washing the deck |
+| `AS_PickUpBag`, `AS_BagCarry` | Adult | Carrying a sack |
+| `AS_DiggingUpTreasure` | Adult | Snow village: shoveling snow |
+
+### 2.3 Mixamo
+- **Author**: Adobe ([mixamo.com](https://www.mixamo.com))
+- **License**: [Mixamo Additional Terms](https://www.adobe.com/content/dam/cc/en/legal/servicetou/Mixamo-Addl-Terms-en_US-20210623.pdf) (effective June 23, 2021) and the [Adobe General Terms of Use](https://www.adobe.com/legal/terms.html)
+  - Characters and animations may be used royalty-free in personal, commercial, and non-profit projects, including video games ([Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html))
+  - No credit to Adobe or Mixamo is required ([Adobe Community Mixamo FAQ](https://community.adobe.com/questions-696/mixamo-faq-licensing-royalties-ownership-eula-and-tos-589400)); neither terms document asks for attribution
+  - Raw character and animation files may not be distributed on their own; the project ships only clips retargeted onto its own meshes
+  - Mixamo content may not be used to create, train, or improve machine learning or AI systems (Mixamo Additional Terms)
+- **Import Location**: `Content/Mixamo/Retargeted/`
+
+| Source Clip | Retargeted To | In-Game Role |
+| :--- | :--- | :--- |
+| Walking | Child, Adult | Common walk |
+| Running | Child | Village kids run |
+| Breathing Idle, Happy Idle | Child | Village kids idle variations |
+| Looking Around | Child, Adult | Looking around |
+| Surprised | Child | Surprised |
+| Yawn | Child | Yawning / tired |
+| Talking | Child, Adult | Talking gestures |
+| Waving | Child | Waving |
+| Standing Yell | Adult | Shouting |
+
+### 2.4 Universal Animation Library and Universal Animation Library 2 (Quaternius)
+- **Author**: Quaternius ([UAL](https://quaternius.com/packs/universalanimationlibrary.html), [UAL2](https://quaternius.com/packs/universalanimationlibrary2.html))
+- **License**: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Import Location**: `Content/Quaternius/UAL1/Retargeted/`, `Content/Quaternius/UAL2/Retargeted/`
+
+| Source Clip | Retargeted To | In-Game Role |
+| :--- | :--- | :--- |
+| UAL1 `Idle_Loop` | Child | Protagonist and kids idle |
+| UAL1 `Sprint_Loop` | Child | Protagonist run |
+| UAL1 `Jump_Start`, `Jump_Loop`, `Jump_Land` | Child | Protagonist jump |
+| UAL1 `Push_Loop` | Child | Pushing the snowball |
+| UAL1 `Jog_Fwd_Loop` | Adult | Adult run |
+| UAL2 `Idle_FoldArms_Loop` | Adult | Sun parents: arms folded |
+
+### 2.5 Free Interaction Animation (voxel vision)
+- **Source**: Fab, free Personal tier ([listing](https://www.fab.com/listings/db51ee37-e209-4834-a7f5-7e71c14011ad))
+- **License**: Fab Standard License
+- **Import Location**: `Content/Free_Interaction_Animation/Retargeted/`
+
+| Source Clip | Retargeted To | In-Game Role |
+| :--- | :--- | :--- |
+| `anim_OpenDoor_Push_R` | Child | Opening a door and going in |
+| `anim_ReachLever`, `anim_PullLever`, `anim_IdleLever`, `anim_ExitLever` | Adult | Hold sailor: working the pump lever |
+
+### 2.6 Free Sample Animation Set (VanillaLoop)
+- **Source**: Fab, free ([listing](https://www.fab.com/listings/5b737d10-b4cd-4294-8f6b-757b9088039d))
+- **License**: Fab Standard License
+- **Import Location**: `Content/FreeSampleAnimationSet/Retargeted/`
+
+| Source Clip | Retargeted To | In-Game Role |
+| :--- | :--- | :--- |
+| `A_Push_Heavy_01_Loop` | Child, Adult | Child: pushing the snowball (alternative). Adult: holding the hull leak with both hands |
+| `A_Pull_Rope_2H_01_Loop` | Adult | Sail hand: pulling the rope (alternative) |
+
+---
+
+## 3. Tools Used
 
 - **Unreal Engine 5.8**: Core game engine and runtime.
 - **Blender 4.x / Auto-Rig Pro**: 3D character and prop modeling, skeletal rigging.
