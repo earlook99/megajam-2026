@@ -61,7 +61,7 @@ enum class EStorySequenceEndMode : uint8
  *   this actor mid-playback the sequence is cut off without setting PlayedFlag.
  */
 UCLASS(Blueprintable)
-class AStorySequenceActor : public AActor
+class LITTLEGOD_API AStorySequenceActor : public AActor
 {
 	GENERATED_BODY()
 

@@ -13,7 +13,7 @@
  * - Use EndMode = HoldLastFrame on these slide actors so the last slide stays on screen during the transition fade.
  */
 UCLASS()
-class AStoryInterludeDirector : public AActor
+class LITTLEGOD_API AStoryInterludeDirector : public AActor
 {
 	GENERATED_BODY()
 

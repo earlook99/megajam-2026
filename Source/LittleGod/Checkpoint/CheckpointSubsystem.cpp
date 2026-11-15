@@ -3,6 +3,7 @@
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Interaction/CarrySlot.h"
 #include "Interaction/CarryableObject.h"
+#include "Interaction/InteractionComponent.h"
 #include "Interaction/RollableObject.h"
 #include "Routine/RoutineComponent.h"
 #include "Routine/RoutineSubsystem.h"
@@ -492,6 +493,8 @@ void UCheckpointSubsystem::CaptureWorldStateIntoCheckpoint(UWorld* World, FCheck
 		OutCheckpoint.SavedRoutineClockTime = RoutineSubsystem->GetClockTime();
 	}
 
+	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+
 	OutCheckpoint.SavedCarryables.Reset();
 	for (TActorIterator<ACarryableObject> It(World); It; ++It)
 	{
@@ -513,6 +516,7 @@ void UCheckpointSubsystem::CaptureWorldStateIntoCheckpoint(UWorld* World, FCheck
 		{
 			State.bIsLit = Lantern->IsLit();
 		}
+		State.bIsCarriedByPlayer = (Carryable->IsCarried() && Carryable->GetCarrierActor() == PlayerPawn);
 		OutCheckpoint.SavedCarryables.Add(State);
 	}
 
@@ -535,11 +539,11 @@ void UCheckpointSubsystem::CaptureWorldStateIntoCheckpoint(UWorld* World, FCheck
 		{
 			State.PlacedSlotName = Slot->GetFName();
 		}
+		State.bIsCarriedByPlayer = (Rollable->IsCarried() && Rollable->GetCarrierActor() == PlayerPawn);
 		OutCheckpoint.SavedRollables.Add(State);
 	}
 
 	OutCheckpoint.SavedActors.Reset();
-	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
 	for (TActorIterator<ACharacter> It(World); It; ++It)
 	{
 		const ACharacter* Character = *It;
@@ -579,6 +583,10 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 			SlotsByName.Add(Slot->GetFName(), Slot);
 		}
 	}
+
+	APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	UInteractionComponent* InteractionComp = PlayerPawn ? PlayerPawn->FindComponentByClass<UInteractionComponent>() : nullptr;
+	ACarryableObject* ObjectToRestoreToPlayer = nullptr;
 
 	for (const FCheckpointCarryableState& Saved : Data.SavedCarryables)
 	{
@@ -622,12 +630,23 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 				}
 			}
 		}
+		else if (Saved.bIsCarriedByPlayer ||
+				(!Saved.ItemTag.IsNone() && Saved.ItemTag == FName(TEXT("Shovel")) && Data.SavedFlags.Contains(FName(TEXT("Snow_ShovelHeld")))))
+		{
+			ObjectToRestoreToPlayer = MatchedCarryable;
+		}
 		else if (MatchedCarryable->GetCurrentSlot() == nullptr && !MatchedCarryable->IsCarried())
 		{
 			MatchedCarryable->SetActorTransform(Saved.WorldTransform, false, nullptr, ETeleportType::TeleportPhysics);
 		}
 	}
 
+	if (ObjectToRestoreToPlayer && InteractionComp)
+	{
+		InteractionComp->RestoreCarriedObject(ObjectToRestoreToPlayer);
+	}
+
+	ARollableObject* RollableToRestoreToPlayer = nullptr;
 	for (const FCheckpointRollableState& Saved : Data.SavedRollables)
 	{
 		ARollableObject* MatchedRollable = nullptr;
@@ -670,6 +689,10 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 				}
 			}
 		}
+		else if (Saved.bIsCarriedByPlayer)
+		{
+			RollableToRestoreToPlayer = MatchedRollable;
+		}
 		else if (MatchedRollable->GetCurrentSlot() == nullptr && !MatchedRollable->IsCarried())
 		{
 			MatchedRollable->SetActorTransform(Saved.WorldTransform, false, nullptr, ETeleportType::TeleportPhysics);
@@ -677,7 +700,31 @@ void UCheckpointSubsystem::ApplyRestoredWorldState(UWorld* World, const FCheckpo
 		}
 	}
 
-	const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(World, 0);
+	if (RollableToRestoreToPlayer && InteractionComp && !InteractionComp->IsCarrying())
+	{
+		InteractionComp->RestoreCarriedRollableObject(RollableToRestoreToPlayer);
+	}
+
+	// Safety synchronization: ensure Snow_ShovelHeld is not orphaned if the player is not holding a shovel
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UStoryStateSubsystem* StorySubsystem = GI->GetSubsystem<UStoryStateSubsystem>())
+		{
+			if (StorySubsystem->HasFlag(FName(TEXT("Snow_ShovelHeld"))))
+			{
+				const bool bHoldingShovel = InteractionComp &&
+					InteractionComp->GetCarriedObject() &&
+					InteractionComp->GetCarriedObject()->GetItemTag() == FName(TEXT("Shovel"));
+
+				if (!bHoldingShovel)
+				{
+					StorySubsystem->SetFlag(FName(TEXT("Snow_ShovelHeld")), false);
+					UE_LOG(LogLittleGod, Warning, TEXT("ApplyRestoredWorldState: Snow_ShovelHeld was set but shovel is not held by player. Cleared flag to ensure interaction prompts are not blocked."));
+				}
+			}
+		}
+	}
+
 	if (!Data.SavedActors.IsEmpty())
 	{
 		for (TActorIterator<ACharacter> It(World); It; ++It)

@@ -162,9 +162,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
 	bool PickUpObject(ACarryableObject* ObjectToCarry);
 
+	/** Restores a carried object into the owner's hands during checkpoint restoration without triggering instant suspicion. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
+	bool RestoreCarriedObject(ACarryableObject* ObjectToCarry);
+
 	/** Picks up the specified rollable object if not already carrying one. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
 	bool PickUpRollableObject(ARollableObject* ObjectToCarry);
+
+	/** Restores a carried rollable object into the owner's hands during checkpoint restoration without triggering instant suspicion. */
+	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")
+	bool RestoreCarriedRollableObject(ARollableObject* ObjectToCarry);
 
 	/** Places the currently carried object into the specified slot if compatible. */
 	UFUNCTION(BlueprintCallable, Category = "Interaction|Carry")

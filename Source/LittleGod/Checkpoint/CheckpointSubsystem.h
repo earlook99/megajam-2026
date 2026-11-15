@@ -29,6 +29,9 @@ struct LITTLEGOD_API FCheckpointCarryableState
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
 	bool bIsLit = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	bool bIsCarriedByPlayer = false;
 };
 
 /**
@@ -56,6 +59,9 @@ struct LITTLEGOD_API FCheckpointRollableState
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
 	FName PlacedSlotName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Checkpoint")
+	bool bIsCarriedByPlayer = false;
 };
 
 /**

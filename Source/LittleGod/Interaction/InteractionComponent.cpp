@@ -598,6 +598,25 @@ bool UInteractionComponent::PickUpObject(ACarryableObject* ObjectToCarry)
 	return true;
 }
 
+bool UInteractionComponent::RestoreCarriedObject(ACarryableObject* ObjectToCarry)
+{
+	if (IsCarrying() || !ObjectToCarry)
+	{
+		return false;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner || !ObjectToCarry->PickUp(Owner))
+	{
+		return false;
+	}
+
+	CarriedObject = ObjectToCarry;
+	UpdateNearbyInteractables();
+	BroadcastMinorMagicAction(EMinorMagicAction::PickUp, false);
+	return true;
+}
+
 bool UInteractionComponent::PickUpRollableObject(ARollableObject* ObjectToCarry)
 {
 	if (IsCarrying() || !ObjectToCarry)
@@ -614,6 +633,25 @@ bool UInteractionComponent::PickUpRollableObject(ARollableObject* ObjectToCarry)
 	CarriedRollableObject = ObjectToCarry;
 	UpdateNearbyInteractables();
 	BroadcastMinorMagicAction(EMinorMagicAction::PickUp, true);
+	return true;
+}
+
+bool UInteractionComponent::RestoreCarriedRollableObject(ARollableObject* ObjectToCarry)
+{
+	if (IsCarrying() || !ObjectToCarry)
+	{
+		return false;
+	}
+
+	AActor* Owner = GetOwner();
+	if (!Owner || !ObjectToCarry->PickUp(Owner))
+	{
+		return false;
+	}
+
+	CarriedRollableObject = ObjectToCarry;
+	UpdateNearbyInteractables();
+	BroadcastMinorMagicAction(EMinorMagicAction::PickUp, false);
 	return true;
 }
 
