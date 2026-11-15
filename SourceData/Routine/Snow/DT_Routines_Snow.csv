@@ -1,0 +1,4 @@
+Name,Npc,Condition,Priority,Cycle,Offset
+R_SnowK1_Push,SnowKid1,,0,40,0
+R_SnowK2_Push,SnowKid2,,0,40,20
+R_SnowK3_Watch,SnowKid3,,0,40,0
