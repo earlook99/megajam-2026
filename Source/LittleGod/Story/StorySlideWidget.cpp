@@ -19,6 +19,11 @@ namespace
 	constexpr float SkipPromptVisibleSeconds = 3.0f;
 	constexpr float SoundFadeOutSeconds = 0.3f;
 
+	// Caption band: transparent above BandTopFraction of the screen height, ramping to BandMaxAlpha black at the bottom.
+	constexpr int32 BandTextureHeight = 128;
+	constexpr float BandTopFraction = 0.7f;
+	constexpr float BandMaxAlpha = 0.55f;
+
 	FSlateColor WithAlpha(float Alpha)
 	{
 		return FSlateColor(LittleGodUI::Caption().CopyWithNewOpacity(Alpha));
@@ -142,8 +147,42 @@ void UStorySlideWidget::NativeConstruct()
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
+void UStorySlideWidget::EnsureBandBrush()
+{
+	if (!BandTexture)
+	{
+		BandTexture = UTexture2D::CreateTransient(1, BandTextureHeight, PF_B8G8R8A8);
+		if (!BandTexture)
+		{
+			return;
+		}
+		BandTexture->SRGB = false;
+		BandTexture->Filter = TF_Bilinear;
+		BandTexture->AddressX = TA_Clamp;
+		BandTexture->AddressY = TA_Clamp;
+
+		FTexture2DMipMap& Mip = BandTexture->GetPlatformData()->Mips[0];
+		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 Row = 0; Row < BandTextureHeight; ++Row)
+		{
+			const float V = (Row + 0.5f) / BandTextureHeight;
+			const float Ramp = FMath::SmoothStep(0.0f, 1.0f, (V - BandTopFraction) / (1.0f - BandTopFraction));
+			Pixels[Row] = FColor(0, 0, 0, FMath::RoundToInt(255.0f * BandMaxAlpha * Ramp));
+		}
+		Mip.BulkData.Unlock();
+		BandTexture->UpdateResource();
+	}
+
+	BandBrush = FSlateBrush();
+	BandBrush.DrawAs = ESlateBrushDrawType::Image;
+	BandBrush.ImageSize = FVector2D(1.0, BandTextureHeight);
+	BandBrush.SetResourceObject(BandTexture);
+}
+
 TSharedRef<SWidget> UStorySlideWidget::RebuildWidget()
 {
+	EnsureBandBrush();
+
 	TSharedRef<SOverlay> Root = SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
@@ -167,10 +206,25 @@ TSharedRef<SWidget> UStorySlideWidget::RebuildWidget()
 					.Visibility(EVisibility::HitTestInvisible)
 					.Stretch(EStretch::ScaleToFit)
 					[
-						SAssignNew(ImageWidget, SImage)
+						// Clips the zoomed image to its fitted rect, so on non-16:9 screens it never spills over the side bars.
+						SNew(SBorder)
 						.Visibility(EVisibility::HitTestInvisible)
-						.Image(&ImageBrush)
+						.BorderImage(FStyleDefaults::GetNoBrush())
+						.Padding(0.0f)
+						.Clipping(EWidgetClipping::ClipToBounds)
+						[
+							SAssignNew(ImageWidget, SImage)
+							.Visibility(EVisibility::HitTestInvisible)
+							.Image(&ImageBrush)
+							.RenderTransformPivot(FVector2D(0.5, 0.5))
+						]
 					]
+				]
+				+ SOverlay::Slot()
+				[
+					SAssignNew(BandWidget, SImage)
+					.Visibility(EVisibility::Collapsed)
+					.Image(&BandBrush)
 				]
 				+ SOverlay::Slot()
 				.Expose(CaptionSlot)
@@ -232,6 +286,7 @@ void UStorySlideWidget::ReleaseSlateResources(bool bReleaseChildren)
 	Super::ReleaseSlateResources(bReleaseChildren);
 	ContentBorder.Reset();
 	ImageWidget.Reset();
+	BandWidget.Reset();
 	CaptionTextA.Reset();
 	CaptionTextB.Reset();
 	SkipText.Reset();
@@ -281,6 +336,10 @@ void UStorySlideWidget::ApplySlideContent()
 		ImageBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
 	}
 	ImageWidget->Invalidate(EInvalidateWidgetReason::Layout | EInvalidateWidgetReason::Paint);
+	if (BandWidget.IsValid())
+	{
+		BandWidget->SetVisibility(Slide.Image && BandTexture ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
+	}
 
 	CaptionTextA->SetText(Slide.Caption);
 	CaptionTextB->SetText(Slide.ChangedCaption);
@@ -330,6 +389,39 @@ void UStorySlideWidget::ApplyVisuals()
 	SetTextAlpha(CaptionTextB, ChangedAlpha, LittleGodUI::ETextSize::Head);
 
 	SetTextAlpha(SkipText, SkipOpacity, LittleGodUI::ETextSize::Body);
+
+	ApplyKenBurns(Slide);
+}
+
+void UStorySlideWidget::ApplyKenBurns(const FStorySlide& Slide)
+{
+	if (!ImageWidget.IsValid())
+	{
+		return;
+	}
+	if (!Slide.Image || !Slide.bKenBurns)
+	{
+		ImageWidget->SetPixelSnapping(EWidgetPixelSnapping::Inherit);
+		ImageWidget->SetRenderTransform(FSlateRenderTransform());
+		return;
+	}
+
+	// Slate snaps vertices to whole pixels by default, which makes a slow zoom step a pixel at a time.
+	ImageWidget->SetPixelSnapping(EWidgetPixelSnapping::Disabled);
+
+	const float T = FMath::SmoothStep(0.0f, 1.0f, Slide.Duration > 0.0f ? SlideTime / Slide.Duration : 1.0f);
+	const float Scale = FMath::Max(1.0f, FMath::Lerp(Slide.StartScale, Slide.EndScale, T));
+	const FVector2D Focus = FMath::Lerp(Slide.StartFocus, Slide.EndFocus, static_cast<double>(T));
+
+	// In the image's own layout units (its brush size): pull the focus point to the center,
+	// but only as far as the zoom margin allows, so the image always covers its fitted rect.
+	const FVector2D Size = ImageBrush.ImageSize;
+	const FVector2D Margin = Size * ((Scale - 1.0f) * 0.5f);
+	FVector2D Offset = -(Focus - FVector2D(0.5, 0.5)) * Size * Scale;
+	Offset.X = FMath::Clamp(Offset.X, -Margin.X, Margin.X);
+	Offset.Y = FMath::Clamp(Offset.Y, -Margin.Y, Margin.Y);
+
+	ImageWidget->SetRenderTransform(FSlateRenderTransform(Scale, Offset));
 }
 
 void UStorySlideWidget::Finish()

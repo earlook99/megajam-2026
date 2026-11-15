@@ -39,6 +39,27 @@ struct FStorySlide
 	/** Optional. Played 2D at the slide start. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide")
 	TObjectPtr<USoundBase> Sound;
+
+	/** Slowly zoom and pan the image over Duration (eased). Ignored without an Image. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide|Ken Burns")
+	bool bKenBurns = true;
+
+	/** Image scale at the slide start. At 1 the image fits the screen; it never goes below 1 so no edge shows. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide|Ken Burns", meta = (EditCondition = "bKenBurns", ClampMin = "1.0"))
+	float StartScale = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide|Ken Burns", meta = (EditCondition = "bKenBurns", ClampMin = "1.0"))
+	float EndScale = 1.06f;
+
+	/**
+	 * Image point (0..1 of its width and height, 0,0 = top left) pulled toward the screen center at the slide start.
+	 * The pull is limited to the margin the zoom leaves, so at scale 1 the image stays centered.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide|Ken Burns", meta = (EditCondition = "bKenBurns", ClampMin = "0.0", ClampMax = "1.0"))
+	FVector2D StartFocus = FVector2D(0.5, 0.5);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slide|Ken Burns", meta = (EditCondition = "bKenBurns", ClampMin = "0.0", ClampMax = "1.0"))
+	FVector2D EndFocus = FVector2D(0.5, 0.5);
 };
 
 UENUM(BlueprintType)

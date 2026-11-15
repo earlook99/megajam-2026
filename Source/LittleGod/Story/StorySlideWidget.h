@@ -11,6 +11,7 @@ class SBorder;
 class SImage;
 class STextBlock;
 class UAudioComponent;
+class UTexture2D;
 
 /**
  * Full-screen illustration slide show: a black background, an image fitted to the screen and caption text,
@@ -55,6 +56,8 @@ private:
 	void BeginSlide(int32 Index);
 	void ApplySlideContent();
 	void ApplyVisuals();
+	void ApplyKenBurns(const FStorySlide& Slide);
+	void EnsureBandBrush();
 	void Finish();
 	void FadeOutSounds();
 
@@ -65,10 +68,16 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UAudioComponent>> SlideSounds;
 
+	/** Transient vertical alpha ramp darkening the bottom of illustrated slides behind the caption. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> BandTexture;
+
 	FSlateBrush ImageBrush;
+	FSlateBrush BandBrush;
 
 	TSharedPtr<SBorder> ContentBorder;
 	TSharedPtr<SImage> ImageWidget;
+	TSharedPtr<SImage> BandWidget;
 	TSharedPtr<STextBlock> CaptionTextA;
 	TSharedPtr<STextBlock> CaptionTextB;
 	TSharedPtr<STextBlock> SkipText;
