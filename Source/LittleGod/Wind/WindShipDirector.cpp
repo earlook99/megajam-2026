@@ -11,6 +11,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Routine/RoutineSubsystem.h"
 #include "Suspicion/SkyWatcher.h"
+#include "Story/StoryFlagComponent.h"
 #include "UI/InstructionSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -49,6 +50,38 @@ AWindShipDirector::AWindShipDirector()
 	TempSeaPlane->SetRelativeLocation(FVector(0.0f, 0.0f, -150.0f));
 	TempSeaPlane->SetRelativeScale3D(FVector(600.0f, 600.0f, 1.0f));
 	TempSeaPlane->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+
+	CalmFlag = CreateDefaultSubobject<UStoryFlagComponent>(TEXT("CalmFlag"));
+	CalmFlag->StateCondition = TEXT("Wind_SailLowered,Wind_CompassLit,Wind_LeakPlugged");
+}
+
+void AWindShipDirector::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// Bound before BeginPlay so the component's initial (bInstant) broadcast is not missed.
+	CalmFlag->OnStateChanged.AddDynamic(this, &AWindShipDirector::HandleCalmStateChanged);
+}
+
+void AWindShipDirector::HandleCalmStateChanged(bool bActive, bool bInstant)
+{
+	if (!bActive || bCalming)
+	{
+		return;
+	}
+
+	if (CalmFlag->StateCondition.IsEmpty())
+	{
+		// An empty condition evaluates true, which would calm the storm at once.
+		return;
+	}
+
+	bCalming = true;
+	CalmStartIntensity = CurrentIntensity;
+	if (bInstant)
+	{
+		StormAlpha = 0.0f;
+	}
 }
 
 void AWindShipDirector::BeginPlay()
@@ -91,6 +124,8 @@ void AWindShipDirector::BeginPlay()
 
 void AWindShipDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CalmFlag->OnStateChanged.RemoveDynamic(this, &AWindShipDirector::HandleCalmStateChanged);
+
 	// Restore SkyWatcher if we modified it
 	if (bAutoToggleWatcher && SkyWatcher)
 	{
@@ -105,6 +140,11 @@ void AWindShipDirector::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 
 	const double ClockTime = GetCurrentClockTime();
+
+	if (bCalming && StormAlpha > 0.0f)
+	{
+		StormAlpha = CalmDownDuration > UE_KINDA_SMALL_NUMBER ? FMath::Max(0.0f, StormAlpha - DeltaTime / CalmDownDuration) : 0.0f;
+	}
 
 	UpdateGustPhase(ClockTime);
 	UpdateSeaTime(DeltaTime);
@@ -134,6 +174,12 @@ float AWindShipDirector::GetCycleDuration() const
 
 float AWindShipDirector::GetRemainingPhaseTime() const
 {
+	if (bCalming)
+	{
+		// The calm never ends, so there is no next phase to count down to.
+		return 0.0f;
+	}
+
 	const float InhaleStart = CalmDuration;
 	const float BlowStart = InhaleStart + InhaleDuration;
 	const float SubsideStart = BlowStart + BlowingDuration;
@@ -198,6 +244,12 @@ void AWindShipDirector::UpdateGustPhase(double ClockTime)
 		TargetIntensity = FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f);
 	}
 
+	if (bCalming)
+	{
+		TargetPhase = EGustPhase::Calm;
+		TargetIntensity = CalmStartIntensity * StormAlpha;
+	}
+
 	CurrentIntensity = TargetIntensity;
 
 	if (CurrentPhase != TargetPhase)
@@ -233,11 +285,12 @@ void AWindShipDirector::UpdateEnvironmentRocking(double ClockTime, float DeltaTi
 	const float TimeF = static_cast<float>(ClockTime);
 
 	// Primary calm water harmonic wave (dual sine waves for natural sway)
-	const float CalmWaveRoll = CalmRollAngle * FMath::Sin(TimeF * CalmRollSpeed * TWO_PI)
-		+ (CalmRollAngle * 0.35f) * FMath::Sin(TimeF * CalmRollSpeed * 1.63f * TWO_PI + 1.1f);
+	const float CalmSwayScale = FMath::Lerp(CalmedRockingScale, 1.0f, StormAlpha);
+	const float CalmWaveRoll = (CalmRollAngle * FMath::Sin(TimeF * CalmRollSpeed * TWO_PI)
+		+ (CalmRollAngle * 0.35f) * FMath::Sin(TimeF * CalmRollSpeed * 1.63f * TWO_PI + 1.1f)) * CalmSwayScale;
 
-	const float CalmWavePitch = CalmPitchAngle * FMath::Cos(TimeF * CalmPitchSpeed * TWO_PI)
-		+ (CalmPitchAngle * 0.30f) * FMath::Cos(TimeF * CalmPitchSpeed * 1.41f * TWO_PI + 0.7f);
+	const float CalmWavePitch = (CalmPitchAngle * FMath::Cos(TimeF * CalmPitchSpeed * TWO_PI)
+		+ (CalmPitchAngle * 0.30f) * FMath::Cos(TimeF * CalmPitchSpeed * 1.41f * TWO_PI + 0.7f)) * CalmSwayScale;
 
 	// High energy turbulent gust wave scaled by CurrentIntensity
 	const float GustWaveRoll = BlowingAdditionalRollAngle * CurrentIntensity * FMath::Sin(TimeF * BlowingRollSpeed * TWO_PI + 0.3f);
@@ -338,7 +391,7 @@ void AWindShipDirector::UpdateCameraShake(float DeltaTime)
 	}
 
 	// Trigger camera shake scaled by intensity during blow/inhale
-	const float CurrentShakeScale = CalmShakeScale + (BlowingShakeScale - CalmShakeScale) * CurrentIntensity;
+	const float CurrentShakeScale = (CalmShakeScale + (BlowingShakeScale - CalmShakeScale) * CurrentIntensity) * StormAlpha;
 	if (CurrentShakeScale > 0.01f)
 	{
 		PC->PlayerCameraManager->StartCameraShake(RockingCameraShakeClass, CurrentShakeScale);

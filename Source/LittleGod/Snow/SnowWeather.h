@@ -9,6 +9,7 @@
 class UMaterialInterface;
 class UNiagaraComponent;
 class UStoryFlagComponent;
+class UStoryStateSubsystem;
 
 /**
  * Snow chapter snowfall. Fills a box around the player with falling flakes once; flakes that leave the box re-enter at
@@ -86,9 +87,30 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow", meta = (ClampMin = "0.0"))
 	float StopDuration = 4.0f;
 
+	/** The snowfall thins by one step each time one of these conditions holds, in any order. Empty entries are ignored. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow|Thinning")
+	TArray<FString> ThinConditions = { TEXT("Snow_BodyPlaced"), TEXT("Snow_HeadPlaced") };
+
+	/**
+	 * Share of the flakes shown while N of the ThinConditions hold (DensityStages[N]). The last entry is kept if more conditions
+	 * hold than there are stages. Empty = the snowfall never thins.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow|Thinning")
+	TArray<float> DensityStages = { 1.0f, 0.6f, 0.3f };
+
+	/** Seconds one thinning step takes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow|Thinning", meta = (ClampMin = "0.0"))
+	float ThinBlendSeconds = 2.0f;
+
 private:
 	UFUNCTION()
 	void HandleStopStateChanged(bool bActive, bool bInstant);
+
+	UFUNCTION()
+	void HandleFlagChanged(FName Flag, bool bNewValue);
+
+	/** Density for the number of ThinConditions that hold now. */
+	float GetStageDensity() const;
 
 	/** Moves the actor to the player and the flakes' wrap box with it. */
 	void FollowPlayer();
@@ -99,4 +121,12 @@ private:
 	/** 1 while snowing, eases to 0 after the stop condition holds. */
 	float SnowAlpha = 1.0f;
 	bool bStopping = false;
+
+	TWeakObjectPtr<UStoryStateSubsystem> BoundStory;
+
+	/** Share of the flakes shown now, and the step blend it is following. */
+	float Density = 1.0f;
+	float DensityFrom = 1.0f;
+	float DensityTarget = 1.0f;
+	float DensityBlendElapsed = 0.0f;
 };

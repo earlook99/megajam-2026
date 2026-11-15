@@ -11,6 +11,7 @@ class UStaticMeshComponent;
 class ASkyWatcher;
 class UCameraShakeBase;
 class UMaterialParameterCollection;
+class UStoryFlagComponent;
 
 /**
  * Stages of the periodic wind gust cycle.
@@ -89,6 +90,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Wind|Ship|Gust")
 	float GetCurrentGustIntensity() const { return CurrentIntensity; }
 
+	/** Returns how stormy it still is: 1 while stormy, easing to 0 as the storm calms. */
+	UFUNCTION(BlueprintPure, Category = "Wind|Ship|Gust")
+	float GetStormAlpha() const { return StormAlpha; }
+
 	/** Returns the remaining time in seconds for the current phase. */
 	UFUNCTION(BlueprintPure, Category = "Wind|Ship|Gust")
 	float GetRemainingPhaseTime() const;
@@ -98,6 +103,7 @@ public:
 	float GetCycleDuration() const;
 
 protected:
+	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -125,6 +131,22 @@ protected:
 	 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wind|Ship|Components")
 	TObjectPtr<UStaticMeshComponent> TempSeaPlane;
+
+	// -------------------------------------------------------------------------
+	// Calm (chapter clear)
+	// -------------------------------------------------------------------------
+
+	/** Once its StateCondition holds, the gust cycle stops and the storm dies down. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Wind|Ship|Calm")
+	TObjectPtr<UStoryFlagComponent> CalmFlag;
+
+	/** Seconds the storm takes to die down once CalmFlag holds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Ship|Calm", meta = (ClampMin = "0.0"))
+	float CalmDownDuration = 12.0f;
+
+	/** Fraction of the calm sway left once the storm is gone. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Ship|Calm", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CalmedRockingScale = 0.35f;
 
 	// -------------------------------------------------------------------------
 	// Gust Cycle Durations (Routine Clock Driven)
@@ -254,6 +276,18 @@ private:
 
 	/** Resolved time in current cycle. */
 	double CurrentCycleTime = 0.0;
+
+	/** 1 while stormy, easing to 0 once the calm has begun. */
+	float StormAlpha = 1.0f;
+
+	/** True once CalmFlag held; the gust cycle no longer runs. */
+	bool bCalming = false;
+
+	/** Gust intensity when the calm began; the storm fades from here. */
+	float CalmStartIntensity = 0.0f;
+
+	UFUNCTION()
+	void HandleCalmStateChanged(bool bActive, bool bInstant);
 
 	/** Internal helper to read the current Routine clock time or fallback to game time. */
 	double GetCurrentClockTime() const;

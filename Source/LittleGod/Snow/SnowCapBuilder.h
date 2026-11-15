@@ -18,7 +18,8 @@ class UStaticMeshComponent;
  * Where the layer ends at a drop (a ledge, a step down) it rounds down to the edge and hangs slightly over it; where it
  * ends against a wall it runs up to the wall at full thickness; where the snow carries on onto the next surface (a ramp
  * meeting a floor) it keeps its full thickness. The result is saved as a static mesh asset and shown by this actor's Cap
- * component, so nothing is computed at runtime.
+ * component, so nothing is computed at runtime. UV2 and UV3 store each vertex's snow lift in cm, so a material can melt
+ * the layer back onto the surface.
  *
  * Only plain static mesh components with Static mobility get snow (not instanced meshes or landscapes). Anything with
  * collision blocks the sky, so geometry without collision (decorative awnings) does not shelter the ground. The layer

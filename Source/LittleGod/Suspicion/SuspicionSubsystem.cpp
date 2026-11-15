@@ -51,7 +51,13 @@ void USuspicionSubsystem::AddSuspicion(float Amount)
 
 void USuspicionSubsystem::SetSuspicionPaused(bool bNewPaused)
 {
+	if (bManuallyPaused == bNewPaused)
+	{
+		return;
+	}
+
 	bManuallyPaused = bNewPaused;
+	UpdateSuspicionLoopAudio();
 }
 
 bool USuspicionSubsystem::IsSuspicionPaused() const

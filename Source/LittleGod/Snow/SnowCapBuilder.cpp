@@ -375,8 +375,11 @@ void ASnowCapBuilder::BuildSnowCap()
 		// 7. Lift by the snow depth: rounded down at open edges, lumpy on top.
 		const double LumpFrequency = 1.0 / LumpSize;
 		const double DriftFrequency = LumpFrequency * 0.15;
+		TArray<FVector3d> PreLift;
+		PreLift.Init(FVector3d::Zero(), Mesh.MaxVertexID());
 		for (const int32 Vertex : Mesh.VertexIndicesItr())
 		{
+			PreLift[Vertex] = Mesh.GetVertex(Vertex);
 			FVector P(Mesh.GetVertex(Vertex));
 			const double Profile = EdgeProfile(Distance[Vertex] / EdgeRoundness);
 			const double Depth = Thickness * (1.0 + DepthVariation * FMath::PerlinNoise3D(P * DriftFrequency));
@@ -394,19 +397,35 @@ void ASnowCapBuilder::BuildSnowCap()
 		// 8. Smooth normals and a planar UV (the snow material works in world space; the UV only keeps tangents valid).
 		Mesh.EnableAttributes();
 		UE::Geometry::FMeshNormals::InitializeOverlayToPerVertexNormals(Mesh.Attributes()->PrimaryNormals(), false);
-		UE::Geometry::FDynamicMeshUVOverlay* UVs = Mesh.Attributes()->PrimaryUV();
-		UVs->ClearElements();
-		TArray<int32> UVOfVertex;
-		UVOfVertex.Init(INDEX_NONE, Mesh.MaxVertexID());
-		for (const int32 Vertex : Mesh.VertexIndicesItr())
+		// UV2 and UV3 hold the snow lift in cm (X,Y in UV2; Z in UV3's U), so a material can collapse the layer onto the
+		// surface as it melts. Channel 1 only copies UV0 and carries no data, because lightmap UV generation may write there.
+		Mesh.Attributes()->SetNumUVLayers(4);
+		for (int32 LayerIndex = 0; LayerIndex < 4; ++LayerIndex)
 		{
-			const FVector3d P = Mesh.GetVertex(Vertex);
-			UVOfVertex[Vertex] = UVs->AppendElement(FVector2f(P.X / 100.0, P.Y / 100.0));
-		}
-		for (const int32 Tri : Mesh.TriangleIndicesItr())
-		{
-			const FIndex3i V = Mesh.GetTriangle(Tri);
-			UVs->SetTriangle(Tri, FIndex3i(UVOfVertex[V.A], UVOfVertex[V.B], UVOfVertex[V.C]));
+			UE::Geometry::FDynamicMeshUVOverlay* UVs = Mesh.Attributes()->GetUVLayer(LayerIndex);
+			UVs->ClearElements();
+			TArray<int32> UVOfVertex;
+			UVOfVertex.Init(INDEX_NONE, Mesh.MaxVertexID());
+			for (const int32 Vertex : Mesh.VertexIndicesItr())
+			{
+				const FVector3d P = Mesh.GetVertex(Vertex);
+				const FVector3d D = P - PreLift[Vertex];
+				FVector2f UV(P.X / 100.0, P.Y / 100.0);
+				if (LayerIndex == 2)
+				{
+					UV = FVector2f(D.X, D.Y);
+				}
+				else if (LayerIndex == 3)
+				{
+					UV = FVector2f(D.Z, 0.0);
+				}
+				UVOfVertex[Vertex] = UVs->AppendElement(UV);
+			}
+			for (const int32 Tri : Mesh.TriangleIndicesItr())
+			{
+				const FIndex3i V = Mesh.GetTriangle(Tri);
+				UVs->SetTriangle(Tri, FIndex3i(UVOfVertex[V.A], UVOfVertex[V.B], UVOfVertex[V.C]));
+			}
 		}
 
 		UE_LOG(LogSnowCap, Log, TEXT("%s: %d source meshes, %d triangles, %d open edge vertices, %d wall edge vertices."),

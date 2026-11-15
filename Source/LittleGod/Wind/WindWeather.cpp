@@ -90,11 +90,6 @@ void AWindWeather::BeginPlay()
 		UE_LOG(LogWindWeather, Warning, TEXT("%s: no AWindShipDirector in the level, weather stays idle."), *GetName());
 	}
 
-	if (FlashLight && FlashLight->GetLightComponent())
-	{
-		BaseLightIntensity = FlashLight->GetLightComponent()->Intensity;
-	}
-
 	using namespace WindWeatherParams;
 	if (SprayMaterial)
 	{
@@ -144,8 +139,22 @@ void AWindWeather::Tick(float DeltaSeconds)
 		AddTickPrerequisiteActor(Director);
 	}
 
+	if (bStormEnded)
+	{
+		return;
+	}
+
 	UpdatePrecipitation(Director->GetCurrentGustIntensity());
 	UpdateLightning(DeltaSeconds);
+
+	// Let the last flash finish, then let the remaining particles die out.
+	if (Director->GetStormAlpha() <= 0.0f && FlashLux <= 0.0f)
+	{
+		bStormEnded = true;
+		RainComponent->Deactivate();
+		SprayComponent->Deactivate();
+		StreakComponent->Deactivate();
+	}
 }
 
 FVector AWindWeather::GetWorldWindDirection() const
@@ -167,11 +176,13 @@ void AWindWeather::UpdatePrecipitation(float GustIntensity)
 		? Director->GetActorQuat().RotateVector(Director->GetCurrentShipTilt().UnrotateVector(FVector::DownVector))
 		: FVector::DownVector;
 
-	RainComponent->SetVariableFloat(SpawnRate, FMath::Lerp(CalmRainRate, StormRainRate, Gust));
+	const float Storm = IsValid(Director) ? Director->GetStormAlpha() : 1.0f;
+
+	RainComponent->SetVariableFloat(SpawnRate, FMath::Lerp(CalmRainRate, StormRainRate, Gust) * Storm);
 	RainComponent->SetVariableVec3(WindVelocity, Wind);
 	RainComponent->SetVariableVec3(FallDirection, RainFallDir);
 	RainComponent->SetVariableFloat(FallSpeed, RainFallSpeed);
-	RainComponent->SetVariableLinearColor(Color, FLinearColor(1.0f, 1.0f, 1.0f, FMath::Lerp(CalmRainOpacity, StormRainOpacity, Gust)));
+	RainComponent->SetVariableLinearColor(Color, FLinearColor(1.0f, 1.0f, 1.0f, FMath::Lerp(CalmRainOpacity, StormRainOpacity, Gust) * Storm));
 
 	SprayComponent->SetVariableFloat(SpawnRate, SprayMaxRate * Gust);
 	SprayComponent->SetVariableVec3(WindVelocity, Wind * SprayWindScale);
@@ -194,6 +205,9 @@ void AWindWeather::UpdateLightning(float DeltaSeconds)
 		bBigStrikeDone = false;
 	}
 
+	// Once the storm is calming no new strikes start; an in-progress flash still fades below.
+	const bool bMayStrike = Director->GetStormAlpha() >= 1.0f;
+
 	if (Phase == EGustPhase::Calm)
 	{
 		if (LastPhase != EGustPhase::Calm)
@@ -201,13 +215,13 @@ void AWindWeather::UpdateLightning(float DeltaSeconds)
 			// Restart the wait so a strike overdue from the gust does not land the moment the calm returns.
 			ScheduleNextSmallStrike();
 		}
-		else if (Now >= NextSmallStrikeTime)
+		else if (bMayStrike && Now >= NextSmallStrikeTime)
 		{
 			StrikeLightning(false);
 			ScheduleNextSmallStrike();
 		}
 	}
-	else if (Phase == EGustPhase::Inhaling && !bBigStrikeDone && Director->GetRemainingPhaseTime() <= BigStrikeLeadTime)
+	else if (bMayStrike && Phase == EGustPhase::Inhaling && !bBigStrikeDone && Director->GetRemainingPhaseTime() <= BigStrikeLeadTime)
 	{
 		StrikeLightning(true);
 		bBigStrikeDone = true;
@@ -216,7 +230,7 @@ void AWindWeather::UpdateLightning(float DeltaSeconds)
 
 	const float PreviousFlashLux = FlashLux;
 	FlashLux = FlashLux > UE_KINDA_SMALL_NUMBER ? FMath::FInterpTo(FlashLux, 0.0f, DeltaSeconds, FlashFadeSpeed) : 0.0f;
-	// Only touch the light while a flash is fading. The flash rides on the intensity captured at BeginPlay.
+	// Only touch the light while a flash is fading.
 	if (FlashLux > 0.0f || PreviousFlashLux > 0.0f)
 	{
 		ApplyFlash();
@@ -254,7 +268,16 @@ void AWindWeather::ApplyFlash()
 {
 	if (FlashLight && FlashLight->GetLightComponent())
 	{
-		FlashLight->GetLightComponent()->SetIntensity(BaseLightIntensity + FlashLux);
+		ULightComponent* Light = FlashLight->GetLightComponent();
+		// Applied as a change on top of the current intensity, so a weather recovery dimming or brightening the same light
+		// in the meantime is kept. If something else wrote the intensity since our last write, it already dropped our flash.
+		if (Light->Intensity != LastWrittenIntensity)
+		{
+			AppliedFlashLux = 0.0f;
+		}
+		Light->SetIntensity(Light->Intensity - AppliedFlashLux + FlashLux);
+		AppliedFlashLux = FlashLux;
+		LastWrittenIntensity = Light->Intensity;
 	}
 
 	if (FlashParameterCollection && BigFlashLux > UE_KINDA_SMALL_NUMBER)

@@ -245,8 +245,11 @@ private:
 
 	void ScheduleNextSmallStrike();
 
-	/** FlashLight intensity before any flash, captured at BeginPlay. */
-	float BaseLightIntensity = 0.0f;
+	/** Flash lux currently added on top of FlashLight's intensity, so other systems can change the light underneath it. */
+	float AppliedFlashLux = 0.0f;
+
+	/** FlashLight's intensity right after our last write, to notice another system overwriting it. */
+	float LastWrittenIntensity = -1.0f;
 
 	/** Intensity currently added to FlashLight by lightning. */
 	float FlashLux = 0.0f;
@@ -256,6 +259,9 @@ private:
 
 	/** True once this cycle's warning strike has landed. Cleared when the inhale begins. */
 	bool bBigStrikeDone = false;
+
+	/** True once the storm has died down and the particle systems were told to stop. */
+	bool bStormEnded = false;
 
 	/** Gust phase seen last frame, to detect the start of the inhale and the return of the calm. */
 	EGustPhase LastPhase = EGustPhase::Calm;

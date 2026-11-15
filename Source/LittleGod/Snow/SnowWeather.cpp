@@ -6,7 +6,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
+#include "Engine/GameInstance.h"
 #include "Story/StoryFlagComponent.h"
+#include "Story/StoryStateSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSnowWeather, Log, All);
 
@@ -16,6 +18,7 @@ namespace SnowWeatherParams
 	const FName FlakeCount(TEXT("FlakeCount"));
 	const FName WrapCenter(TEXT("WrapCenter"));
 	const FName SnowFade(TEXT("SnowFade"));
+	const FName SnowDensity(TEXT("SnowDensity"));
 	const FName WindVelocity(TEXT("WindVelocity"));
 	const FName FallDirection(TEXT("FallDirection"));
 	const FName FallSpeed(TEXT("FallSpeed"));
@@ -87,6 +90,16 @@ void ASnowWeather::BeginPlay()
 	// The StopFlag component reports its initial state from inside Super::BeginPlay, which may already stop the snow.
 	Super::BeginPlay();
 
+	if (UStoryStateSubsystem* Story = GetGameInstance() ? GetGameInstance()->GetSubsystem<UStoryStateSubsystem>() : nullptr)
+	{
+		Story->OnFlagChanged.AddDynamic(this, &ASnowWeather::HandleFlagChanged);
+		BoundStory = Story;
+	}
+	// Starts at the stage the flags already reached, so a checkpoint reload shows the thinned snowfall at once.
+	Density = DensityFrom = DensityTarget = GetStageDensity();
+	DensityBlendElapsed = ThinBlendSeconds;
+	SnowComponent->SetVariableFloat(P::SnowDensity, Density);
+
 	// The box is filled around the component when it activates, so it must be at the player first.
 	FollowPlayer();
 	SnowComponent->SetVariableFloat(P::SnowFade, SnowAlpha);
@@ -99,6 +112,11 @@ void ASnowWeather::BeginPlay()
 void ASnowWeather::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	StopFlag->OnStateChanged.RemoveDynamic(this, &ASnowWeather::HandleStopStateChanged);
+	if (UStoryStateSubsystem* Story = BoundStory.Get())
+	{
+		Story->OnFlagChanged.RemoveDynamic(this, &ASnowWeather::HandleFlagChanged);
+	}
+	BoundStory.Reset();
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -108,6 +126,14 @@ void ASnowWeather::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	FollowPlayer();
+
+	if (DensityBlendElapsed < ThinBlendSeconds)
+	{
+		DensityBlendElapsed += DeltaSeconds;
+		const float Alpha = FMath::Clamp(DensityBlendElapsed / ThinBlendSeconds, 0.0f, 1.0f);
+		Density = FMath::Lerp(DensityFrom, DensityTarget, FMath::SmoothStep(0.0f, 1.0f, Alpha));
+		SnowComponent->SetVariableFloat(SnowWeatherParams::SnowDensity, Density);
+	}
 
 	if (bStopping && SnowAlpha > 0.0f)
 	{
@@ -165,4 +191,43 @@ void ASnowWeather::HandleStopStateChanged(bool bActive, bool bInstant)
 		SnowComponent->SetVariableFloat(SnowWeatherParams::SnowFade, 0.0f);
 		FinishSnow();
 	}
+}
+
+void ASnowWeather::HandleFlagChanged(FName Flag, bool bNewValue)
+{
+	const float NewTarget = GetStageDensity();
+	if (FMath::IsNearlyEqual(NewTarget, DensityTarget))
+	{
+		return;
+	}
+
+	// Start from what is shown now, so a step during a running blend does not jump.
+	DensityFrom = Density;
+	DensityTarget = NewTarget;
+	DensityBlendElapsed = 0.0f;
+	if (ThinBlendSeconds <= 0.0f)
+	{
+		Density = DensityTarget;
+		SnowComponent->SetVariableFloat(SnowWeatherParams::SnowDensity, Density);
+	}
+}
+
+float ASnowWeather::GetStageDensity() const
+{
+	const UStoryStateSubsystem* Story = BoundStory.Get();
+	if (!Story || DensityStages.IsEmpty())
+	{
+		return 1.0f;
+	}
+
+	int32 Held = 0;
+	for (const FString& Condition : ThinConditions)
+	{
+		// An empty or blank condition evaluates to true, which would shift every stage up by one.
+		if (!Condition.TrimStartAndEnd().IsEmpty() && Story->EvaluateCondition(Condition))
+		{
+			++Held;
+		}
+	}
+	return FMath::Clamp(DensityStages[FMath::Min(Held, DensityStages.Num() - 1)], 0.0f, 1.0f);
 }
