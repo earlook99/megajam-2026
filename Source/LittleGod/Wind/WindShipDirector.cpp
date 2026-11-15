@@ -202,6 +202,23 @@ float AWindShipDirector::GetRemainingPhaseTime() const
 	}
 }
 
+float AWindShipDirector::GetPhaseDuration(EGustPhase Phase) const
+{
+	switch (Phase)
+	{
+	case EGustPhase::Calm:
+		return CalmDuration;
+	case EGustPhase::Inhaling:
+		return InhaleDuration;
+	case EGustPhase::Blowing:
+		return BlowingDuration;
+	case EGustPhase::Subside:
+		return SubsideDuration;
+	default:
+		return 0.0f;
+	}
+}
+
 void AWindShipDirector::UpdateGustPhase(double ClockTime)
 {
 	const float TotalDuration = GetCycleDuration();

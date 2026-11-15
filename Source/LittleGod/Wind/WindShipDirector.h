@@ -102,6 +102,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Wind|Ship|Gust")
 	float GetCycleDuration() const;
 
+	/** Returns the configured duration in seconds of the given phase (0 for an unknown phase). */
+	UFUNCTION(BlueprintPure, Category = "Wind|Ship|Gust")
+	float GetPhaseDuration(EGustPhase Phase) const;
+
+	/** Returns the movable root that tilts the sea and sky. */
+	UFUNCTION(BlueprintPure, Category = "Wind|Ship|Components")
+	USceneComponent* GetEnvironmentRoot() const { return EnvironmentRoot; }
+
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
