@@ -37,6 +37,10 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	/** If true, generates footsteps based on travelled distance while walking. Used as fallback for characters without footstep anim notifies (e.g. Dog). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps|Movement")
+	bool bUseStrideDistance = false;
+
 	/** Stride distance in centimeters between footstep sounds while walking. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Footsteps|Movement", meta = (ClampMin = "10.0"))
 	float StrideLength = 135.0f;

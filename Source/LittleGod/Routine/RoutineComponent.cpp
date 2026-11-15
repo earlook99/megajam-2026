@@ -111,13 +111,19 @@ void URoutineComponent::BeginPlay()
 
 	if (ACharacter* Char = GetCharacter())
 	{
-		if (!Char->FindComponentByClass<UFootstepComponent>())
+		UFootstepComponent* Footsteps = Char->FindComponentByClass<UFootstepComponent>();
+		if (!Footsteps)
 		{
-			UFootstepComponent* Footsteps = NewObject<UFootstepComponent>(Char, TEXT("FootstepComponent"));
+			Footsteps = NewObject<UFootstepComponent>(Char, TEXT("FootstepComponent"));
 			if (Footsteps)
 			{
 				Footsteps->RegisterComponent();
 			}
+		}
+
+		if (Footsteps && NpcId == FName(TEXT("Dog")))
+		{
+			Footsteps->bUseStrideDistance = true;
 		}
 	}
 }

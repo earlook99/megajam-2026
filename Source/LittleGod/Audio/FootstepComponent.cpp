@@ -63,6 +63,11 @@ void UFootstepComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	if (!bUseStrideDistance)
+	{
+		return;
+	}
+
 	ACharacter* Char = CharacterOwner.Get();
 	if (!Char || !Char->GetCharacterMovement() || Char->IsHidden())
 	{
