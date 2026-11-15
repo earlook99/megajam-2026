@@ -29,6 +29,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
 	void SetSFXVolume(float NewVolume);
 
+	/** Sets the Footstep volume (clamped 0..1), applies it immediately, and saves settings. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void SetFootstepVolume(float NewVolume);
+
+	/** Sets the Ambience volume (clamped 0..1), applies it immediately, and saves settings. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void SetAmbienceVolume(float NewVolume);
+
+	/** Sets the Voice volume (clamped 0..1), applies it immediately, and saves settings. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void SetVoiceVolume(float NewVolume);
+
 	/** Returns the current BGM volume (0..1). */
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
 	float GetBGMVolume() const { return BGMVolume; }
@@ -36,6 +48,18 @@ public:
 	/** Returns the current SFX volume (0..1). */
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
 	float GetSFXVolume() const { return SFXVolume; }
+
+	/** Returns the current Footstep volume (0..1). */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	float GetFootstepVolume() const { return FootstepVolume; }
+
+	/** Returns the current Ambience volume (0..1). */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	float GetAmbienceVolume() const { return AmbienceVolume; }
+
+	/** Returns the current Voice volume (0..1). */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	float GetVoiceVolume() const { return VoiceVolume; }
 
 	/** Applies the current BGM and SFX volumes to the active world's audio device. */
 	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
@@ -85,6 +109,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
 	void PlayObjectiveCompleteSound();
 
+	/** Plays the configured UI volume slider adjustment SFX. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlaySliderSound(float SliderValue = 0.5f);
+
+	/** Plays the configured window open / toggle SFX. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayWindowToggleSound();
+
+	/** Plays the configured window close / dismiss SFX. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayWindowCloseSound();
+
+	/** Crossfades Sun chapter daytime ambience to evening crickets as sunset stages progress. */
+	void UpdateSunAmbienceByStage(int32 Stage, int32 MaxStages = 3, float BlendDuration = 2.0f);
+
+	/** Plays a 3D world SFX at Location with distance attenuation and spatialization around the player pawn. */
+	static void PlayWorldSoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, const FVector& Location, float VolumeMultiplier = 1.0f, float PitchMultiplier = 1.0f, float MaxDistance = 1400.0f);
+
 private:
 	void ApplyClassVolume(class USoundMix* SoundMix, class USoundClass* SoundClass, float Volume);
 	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
@@ -101,6 +143,16 @@ private:
 
 	float BGMVolume = 1.0f;
 	float SFXVolume = 1.0f;
+	float FootstepVolume = 1.0f;
+	float AmbienceVolume = 1.0f;
+	float VoiceVolume = 1.0f;
+
+	FTimerHandle BirdChirpTimerHandle;
+	int32 CurrentSunStage = 0;
+	int32 TotalSunStages = 3;
+
+	void ScheduleNextBirdChirp();
+	void PlayRandomBirdChirp();
 
 	bool bDialogueDuckingActive = false;
 
@@ -108,7 +160,15 @@ private:
 	TObjectPtr<UAudioComponent> ActiveBGMComponent = nullptr;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> AmbienceAudioComponent = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> SecondaryAmbienceComponent = nullptr;
+
+	UPROPERTY(Transient)
 	TObjectPtr<USoundBase> CurrentBGMSound = nullptr;
+
+	void UpdateLevelAmbience(UWorld* World);
 
 	TWeakObjectPtr<class UDialogueSubsystem> BoundDialogueSubsystem;
 

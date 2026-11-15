@@ -75,6 +75,34 @@ protected:
 	TObjectPtr<ADirectionalLight> FlashLight;
 
 	// -------------------------------------------------------------------------
+	// Audio
+	// -------------------------------------------------------------------------
+
+	/** Thunder sound played when lightning strikes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Audio")
+	TObjectPtr<USoundBase> ThunderSound;
+
+	/** Sound played when the gust phase enters Inhaling. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Audio")
+	TObjectPtr<USoundBase> GustInhaleSound;
+
+	/** Sound played when the gust phase enters Blowing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Audio")
+	TObjectPtr<USoundBase> GustBlowSound;
+
+	/** Sound played when the gust phase enters Calm / Subside. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Audio")
+	TObjectPtr<USoundBase> GustCalmSound;
+
+	/** Ambience audio component for storm wind and waves. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weather|Audio")
+	TObjectPtr<class UAudioComponent> AmbienceAudioComponent;
+
+	/** Loop sound for ambient storm and waves. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Weather|Audio")
+	TObjectPtr<USoundBase> AmbienceLoopSound;
+
+	// -------------------------------------------------------------------------
 	// Wind
 	// -------------------------------------------------------------------------
 

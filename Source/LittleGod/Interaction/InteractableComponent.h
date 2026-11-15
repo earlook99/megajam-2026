@@ -40,6 +40,10 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Audio")
 	TObjectPtr<USoundBase> InteractSound;
 
+	/** When true, suppresses falling back to UUISettings::DefaultInteractSound when InteractSound is null. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Audio")
+	bool bSuppressDefaultSound = false;
+
 	/** Optional periodic SFX interval for testing audio ducking / beacons. If > 0, plays InteractSound repeatedly. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Audio", meta = (ClampMin = "0.0"))
 	float PeriodicSoundInterval = 0.0f;

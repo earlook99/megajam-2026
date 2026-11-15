@@ -3,6 +3,7 @@
 #include "Checkpoint/ProgressCheckpoint.h"
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Story/StoryFlagComponent.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "LittleGod.h"
 #include "Components/ArrowComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -95,5 +96,9 @@ void AProgressCheckpoint::SaveHere()
 	if (Checkpoints->SaveCheckpoint(SpawnTransform, EffectiveId) != INDEX_NONE)
 	{
 		bSaved = true;
+		if (UGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			Settings->PlayObjectiveCompleteSound();
+		}
 	}
 }

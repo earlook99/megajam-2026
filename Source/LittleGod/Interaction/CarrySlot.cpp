@@ -5,10 +5,13 @@
 #include "Interaction/RollableObject.h"
 #include "Interaction/InteractableComponent.h"
 #include "Interaction/InteractionComponent.h"
+#include "UI/GameSettingsSubsystem.h"
+#include "Sound/SoundAttenuation.h"
 #include "Story/StoryStateSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
+#include "Components/AudioComponent.h"
 #include "Engine/GameInstance.h"
 #include "EngineUtils.h"
 
@@ -44,11 +47,20 @@ ACarrySlot::ACarrySlot()
 	InteractableComponent->SetupAttachment(SceneRoot);
 	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 30.0f));
 	InteractableComponent->SetInteractionRadius(200.0f);
+
+	PlacedLoopAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("PlacedLoopAudioComponent"));
+	PlacedLoopAudioComponent->SetupAttachment(SceneRoot);
+	PlacedLoopAudioComponent->bAutoActivate = false;
 }
 
 void ACarrySlot::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (PlacedLoopAudioComponent && !PlacedLoopAudioComponent->AttenuationSettings)
+	{
+		PlacedLoopAudioComponent->AttenuationSettings = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/Game/Audio/SA_WorldDefault.SA_WorldDefault"));
+	}
 
 	if (OverlapSphere)
 	{
@@ -63,7 +75,7 @@ void ACarrySlot::BeginPlay()
 			{
 				if (!Candidate->IsCarried() && CanAcceptObject(Candidate))
 				{
-					PlaceObject(Candidate, nullptr, true);
+					PlaceObject(Candidate, nullptr, true, false);
 					break;
 				}
 			}
@@ -71,7 +83,7 @@ void ACarrySlot::BeginPlay()
 			{
 				if (CanAcceptRollableObject(RollCandidate))
 				{
-					PlaceRollableObject(RollCandidate, nullptr, true);
+					PlaceRollableObject(RollCandidate, nullptr, true, false);
 					break;
 				}
 			}
@@ -111,11 +123,11 @@ void ACarrySlot::BeginPlay()
 		ACarryableObject* TargetObj = RestoreTargetObject ? RestoreTargetObject.Get() : InitialPlacedObject.Get();
 		if (TargetObj && !PlacedObject.IsValid())
 		{
-			PlaceObject(TargetObj, nullptr, false);
+			PlaceObject(TargetObj, nullptr, false, false);
 		}
 		else if (RestoreTargetRollableObject && !PlacedRollableObject.IsValid())
 		{
-			PlaceRollableObject(RestoreTargetRollableObject.Get(), nullptr, false);
+			PlaceRollableObject(RestoreTargetRollableObject.Get(), nullptr, false, false);
 		}
 
 		if (!IsOccupied() && GetWorld())
@@ -138,7 +150,7 @@ void ACarrySlot::BeginPlay()
 
 			if (BestCarryable)
 			{
-				PlaceObject(BestCarryable, nullptr, false);
+				PlaceObject(BestCarryable, nullptr, false, false);
 			}
 		}
 
@@ -162,13 +174,13 @@ void ACarrySlot::BeginPlay()
 
 			if (BestRollable)
 			{
-				PlaceRollableObject(BestRollable, nullptr, false);
+				PlaceRollableObject(BestRollable, nullptr, false, false);
 			}
 		}
 	}
 	else if (InitialPlacedObject && !PlacedObject.IsValid())
 	{
-		PlaceObject(InitialPlacedObject, nullptr, false);
+		PlaceObject(InitialPlacedObject, nullptr, false, false);
 	}
 }
 
@@ -382,7 +394,7 @@ bool ACarrySlot::CanRemoveItem() const
 	return true;
 }
 
-bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApplyStoryEffect)
+bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApplyStoryEffect, bool bPlaySound)
 {
 	if (!CanAcceptObject(Object))
 	{
@@ -406,20 +418,37 @@ bool ACarrySlot::PlaceObject(ACarryableObject* Object, AActor* Placer, bool bApp
 	ReceiveOnItemPlaced(Object, Placer);
 	OnItemPlaced.Broadcast(this, Object, Placer);
 
-	USoundBase* SoundToPlay = PlaceSound;
-	if (!SoundToPlay)
+	if (bPlaySound)
 	{
-		SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+		USoundBase* SoundToPlay = PlaceSound;
+		if (!SoundToPlay)
+		{
+			SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+		}
+		if (SoundToPlay)
+		{
+			UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, SoundToPlay, GetActorLocation());
+		}
 	}
-	if (SoundToPlay)
+
+	if (PlacedLoopAudioComponent)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetActorLocation());
+		USoundBase* Loop = PlacedLoopSound ? PlacedLoopSound.Get() : nullptr;
+		if (!Loop && (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove"))))
+		{
+			Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Sun_PotBoil.SFX_Sun_PotBoil"));
+		}
+		if (Loop)
+		{
+			PlacedLoopAudioComponent->SetSound(Loop);
+			PlacedLoopAudioComponent->FadeIn(1.0f);
+		}
 	}
 
 	return true;
 }
 
-bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bool bApplyStoryEffect)
+bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bool bApplyStoryEffect, bool bPlaySound)
 {
 	if (!CanAcceptRollableObject(Object))
 	{
@@ -442,14 +471,31 @@ bool ACarrySlot::PlaceRollableObject(ARollableObject* Object, AActor* Placer, bo
 
 	OnRollablePlaced.Broadcast(this, Object, Placer);
 
-	USoundBase* SoundToPlay = PlaceSound;
-	if (!SoundToPlay)
+	if (bPlaySound)
 	{
-		SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+		USoundBase* SoundToPlay = PlaceSound;
+		if (!SoundToPlay)
+		{
+			SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+		}
+		if (SoundToPlay)
+		{
+			UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, SoundToPlay, GetActorLocation());
+		}
 	}
-	if (SoundToPlay)
+
+	if (PlacedLoopAudioComponent)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetActorLocation());
+		USoundBase* Loop = PlacedLoopSound ? PlacedLoopSound.Get() : nullptr;
+		if (!Loop && (RequiredItemTag == FName("Pot") || OnPlacedEffect.Contains(TEXT("PotOnStove"))))
+		{
+			Loop = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Sun_PotBoil.SFX_Sun_PotBoil"));
+		}
+		if (Loop)
+		{
+			PlacedLoopAudioComponent->SetSound(Loop);
+			PlacedLoopAudioComponent->FadeIn(1.0f);
+		}
 	}
 
 	return true;
@@ -463,6 +509,11 @@ void ACarrySlot::NotifyItemRemoved(ACarryableObject* Object, AActor* Remover)
 	}
 
 	PlacedObject.Reset();
+
+	if (PlacedLoopAudioComponent && PlacedLoopAudioComponent->IsPlaying())
+	{
+		PlacedLoopAudioComponent->FadeOut(0.5f, 0.0f);
+	}
 
 	ApplyStoryEffect(OnRemovedEffect);
 	ReceiveOnItemRemoved(Object, Remover);

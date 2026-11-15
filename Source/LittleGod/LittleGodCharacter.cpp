@@ -7,10 +7,12 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
 #include "Interaction/InteractionComponent.h"
+#include "Audio/FootstepComponent.h"
 #include "LittleGod.h"
 
 ALittleGodCharacter::ALittleGodCharacter()
@@ -50,8 +52,21 @@ ALittleGodCharacter::ALittleGodCharacter()
 	// Create player interaction component
 	InteractionComponent = CreateDefaultSubobject<UInteractionComponent>(TEXT("InteractionComponent"));
 
+	// Create player footstep component
+	FootstepComponent = CreateDefaultSubobject<UFootstepComponent>(TEXT("FootstepComponent"));
+
 	// Note: The skeletal mesh and anim blueprint references on the Mesh component (inherited from Character) 
 	// are set in the derived blueprint asset named ThirdPersonCharacter (to avoid direct content references in C++)
+}
+
+void ALittleGodCharacter::PawnClientRestart()
+{
+	Super::PawnClientRestart();
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->SetAudioListenerAttenuationOverride(GetRootComponent(), FVector::ZeroVector);
+	}
 }
 
 void ALittleGodCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

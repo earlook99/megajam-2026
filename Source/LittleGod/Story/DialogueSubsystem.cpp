@@ -3,6 +3,7 @@
 #include "StoryStateSubsystem.h"
 #include "LittleGod.h"
 #include "UI/UISettings.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
@@ -295,7 +296,7 @@ void UDialogueSubsystem::BroadcastLine(const FDialogueLineRow& Row, FName RowNam
 	{
 		if (USoundBase* Sound = UISettings->UIDialogueNextSound.LoadSynchronous())
 		{
-			UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+			UGameplayStatics::PlaySound2D(GetWorld(), Sound, 0.55f);
 		}
 	}
 
@@ -484,11 +485,14 @@ void UDialogueSubsystem::EndDialogue()
 	bActive = false;
 	bEnding = false;
 
-	if (const UUISettings* UISettings = GetDefault<UUISettings>())
+	if (UWorld* World = GetWorld())
 	{
-		if (USoundBase* Sound = UISettings->UIWindowCloseSound.LoadSynchronous())
+		if (UGameInstance* GI = World->GetGameInstance())
 		{
-			UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+			if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+			{
+				Settings->PlayWindowCloseSound();
+			}
 		}
 	}
 

@@ -47,6 +47,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow")
 	TObjectPtr<UMaterialInterface> FlakeMaterial;
 
+	/** Looping ambient winter wind audio component. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Snow|Audio")
+	TObjectPtr<class UAudioComponent> AmbienceAudioComponent;
+
+	/** Sound asset played for winter wind ambience loop. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow|Audio")
+	TObjectPtr<USoundBase> WinterWindSound;
+
+	/** Sound asset played when the storm clears and snow dissolves. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow|Audio")
+	TObjectPtr<USoundBase> SnowMeltSound;
+
 	/** Keep the snow box around the player pawn. Off = it stays where the actor is placed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Snow")
 	bool bFollowPlayer = true;

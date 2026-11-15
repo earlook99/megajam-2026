@@ -68,6 +68,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UInteractableComponent> InteractableComponent;
 
+	/** Audio component for looping rolling sounds. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<class UAudioComponent> RollAudioComponent;
+
+	/** Looping sound played while rolling along the ground. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Audio")
+	TObjectPtr<USoundBase> RollLoopSound;
+
 	/** Shape type (Sphere vs Cylinder). Used for rolling rotation orientation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling")
 	ERollableShapeType ShapeType = ERollableShapeType::Sphere;

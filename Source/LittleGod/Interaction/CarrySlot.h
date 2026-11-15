@@ -114,6 +114,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Audio")
 	TObjectPtr<USoundBase> PlaceSound;
 
+	/** Looping audio component played while an item rests in this slot (e.g. pot boiling on stove). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<class UAudioComponent> PlacedLoopAudioComponent;
+
+	/** Optional looping sound played while this slot is occupied. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CarrySlot|Audio")
+	TObjectPtr<USoundBase> PlacedLoopSound;
+
 	/** Currently placed object in this slot, if any. */
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "CarrySlot")
 	TWeakObjectPtr<ACarryableObject> PlacedObject;
@@ -162,11 +170,11 @@ public:
 
 	/** Places the given object into this slot, snapping it to SnapPoint and applying OnPlacedEffect. */
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
-	bool PlaceObject(ACarryableObject* Object, AActor* Placer = nullptr, bool bApplyStoryEffect = true);
+	bool PlaceObject(ACarryableObject* Object, AActor* Placer = nullptr, bool bApplyStoryEffect = true, bool bPlaySound = true);
 
 	/** Places the given rollable object into this slot, snapping it to SnapPoint, setting it Fixed, and applying OnPlacedEffect. */
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")
-	bool PlaceRollableObject(ARollableObject* Object, AActor* Placer = nullptr, bool bApplyStoryEffect = true);
+	bool PlaceRollableObject(ARollableObject* Object, AActor* Placer = nullptr, bool bApplyStoryEffect = true, bool bPlaySound = true);
 
 	/** Called when the placed object is picked up from this slot; clears PlacedObject and applies OnRemovedEffect. */
 	UFUNCTION(BlueprintCallable, Category = "CarrySlot")

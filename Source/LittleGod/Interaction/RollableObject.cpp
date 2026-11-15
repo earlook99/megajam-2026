@@ -10,11 +10,15 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Engine/GameInstance.h"
+#include "UI/GameSettingsSubsystem.h"
 
 ARollableObject::ARollableObject()
 {
@@ -45,6 +49,10 @@ ARollableObject::ARollableObject()
 	InteractableComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 65.0f));
 	InteractableComponent->SetUsingAbsoluteRotation(true);
 	InteractableComponent->SetWorldRotation(FRotator::ZeroRotator);
+
+	RollAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("RollAudioComponent"));
+	RollAudioComponent->SetupAttachment(SceneRoot);
+	RollAudioComponent->bAutoActivate = false;
 
 	RollPromptText = NSLOCTEXT("Rolling", "RollPrompt", "Roll");
 	StopRollPromptText = NSLOCTEXT("Rolling", "StopRollPrompt", "Let Go");
@@ -220,6 +228,11 @@ void ARollableObject::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (RollAudioComponent && !RollAudioComponent->AttenuationSettings)
+	{
+		RollAudioComponent->AttenuationSettings = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/Game/Audio/SA_WorldDefault.SA_WorldDefault"));
+	}
+
 	if (ItemTag == FName("Cork"))
 	{
 		bUseShipTiltRolling = true;
@@ -314,6 +327,35 @@ bool ARollableObject::StartRolling(AActor* Roller)
 	OnRollStarted.Broadcast(this, Roller);
 	OnRollStateChanged.Broadcast(this, true);
 
+	if (RollAudioComponent)
+	{
+		USoundBase* Sound = RollLoopSound ? RollLoopSound.Get() : nullptr;
+		if (!Sound)
+		{
+			if (ItemTag == FName("Cork"))
+			{
+				Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Step_Wood_01.SFX_Step_Wood_01"));
+			}
+			else
+			{
+				Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Snow_RollLoop.SFX_Snow_RollLoop"));
+				if (!Sound)
+				{
+					Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Step_Snow_01.SFX_Step_Snow_01"));
+				}
+			}
+		}
+		if (Sound)
+		{
+			RollAudioComponent->SetSound(Sound);
+			RollAudioComponent->SetVolumeMultiplier(0.0f);
+			if (!RollAudioComponent->IsPlaying())
+			{
+				RollAudioComponent->Play();
+			}
+		}
+	}
+
 	return true;
 }
 
@@ -355,6 +397,11 @@ bool ARollableObject::StopRolling(bool bIntentionalRelease)
 
 	bIsRolling = false;
 	RollerActor.Reset();
+
+	if (RollAudioComponent && RollAudioComponent->IsPlaying())
+	{
+		RollAudioComponent->FadeOut(0.3f, 0.0f);
+	}
 
 	if (InteractableComponent)
 	{
@@ -998,6 +1045,35 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	LastLocation = NewLocation;
 
 	const float DistanceMoved = DeltaMove.Size2D();
+	if (RollAudioComponent)
+	{
+		float MasterSFX = 1.0f;
+		if (UGameInstance* GI = World->GetGameInstance())
+		{
+			if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+			{
+				MasterSFX = Settings->GetSFXVolume();
+			}
+		}
+
+		const float Speed = (DeltaTime > 0.0f) ? (DistanceMoved / DeltaTime) : 0.0f;
+		if (Speed > 15.0f && MasterSFX > 0.001f)
+		{
+			const float NormalizedSpeed = FMath::Clamp(Speed / FMath::Max(10.0f, RollMaxWalkSpeed), 0.0f, 1.0f);
+			const float TargetVolume = FMath::Lerp(0.2f, 1.0f, NormalizedSpeed) * MasterSFX;
+			const float TargetPitch = FMath::Lerp(0.85f, 1.15f, NormalizedSpeed);
+			RollAudioComponent->SetVolumeMultiplier(FMath::FInterpTo(RollAudioComponent->VolumeMultiplier, TargetVolume, DeltaTime, 10.0f));
+			RollAudioComponent->SetPitchMultiplier(FMath::FInterpTo(RollAudioComponent->PitchMultiplier, TargetPitch, DeltaTime, 10.0f));
+			if (!RollAudioComponent->IsPlaying())
+			{
+				RollAudioComponent->Play();
+			}
+		}
+		else
+		{
+			RollAudioComponent->SetVolumeMultiplier(FMath::FInterpTo(RollAudioComponent->VolumeMultiplier, 0.0f, DeltaTime, 12.0f));
+		}
+	}
 	if (DistanceMoved > KINDA_SMALL_NUMBER && RollingRadius > 1.0f && MeshComponent)
 	{
 		const float AngleDeg = (DistanceMoved / RollingRadius) * (180.0f / UE_PI);

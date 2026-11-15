@@ -1,5 +1,6 @@
 #include "Story/StoryLightStages.h"
 #include "Story/StoryStateSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "LittleGod.h"
 #include "Components/LightComponent.h"
 #include "Components/SceneComponent.h"
@@ -32,6 +33,11 @@ void AStoryLightStages::BeginPlay()
 	CurrentStage = CountHeldConditions();
 	BlendFrom.Reset();
 	ApplyBlend(1.0f);
+
+	if (UGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<UGameSettingsSubsystem>())
+	{
+		Settings->UpdateSunAmbienceByStage(CurrentStage, FMath::Max(1, Conditions.Num()), 0.5f);
+	}
 }
 
 void AStoryLightStages::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -67,6 +73,14 @@ void AStoryLightStages::HandleFlagChanged(FName Flag, bool bNewValue)
 		return;
 	}
 	CurrentStage = NewStage;
+
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			Settings->UpdateSunAmbienceByStage(CurrentStage, FMath::Max(1, Conditions.Num()), FMath::Max(0.5f, BlendSeconds));
+		}
+	}
 
 	// Start from what the lights show now, so a change in the middle of a blend does not jump.
 	BlendFrom.SetNum(Tracks.Num());

@@ -64,6 +64,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lure")
 	FString HomeEffect;
 
+	/** Sound played when approaching a bone and sniffing it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lure|Audio")
+	TObjectPtr<USoundBase> SniffSound;
+
+	/** Cheerful barking sound played when reaching home. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lure|Audio")
+	TObjectPtr<USoundBase> BarkSound;
+
 protected:
 
 	virtual void BeginPlay() override;

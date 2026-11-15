@@ -3,6 +3,7 @@
 #include "StorySequenceSubsystem.h"
 #include "StoryStateSubsystem.h"
 #include "Interaction/CarryableObject.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "AIController.h"
 #include "EngineUtils.h"
 #include "Engine/GameInstance.h"
@@ -232,6 +233,13 @@ bool ULureFollowerComponent::CheckHome()
 		{
 			bHomeApplied = true;
 			UE_LOG(LogLureFollower, Log, TEXT("%s: reached home %s; applying '%s'."), *GetNameSafe(GetOwner()), *GetNameSafe(Home), *HomeEffect);
+
+			USoundBase* Sound = BarkSound ? BarkSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Objective.SFX_Notify_Objective"));
+			if (Sound && GetOwner())
+			{
+				UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Sound, GetOwner()->GetActorLocation());
+			}
+
 			// Fires OnFlagChanged synchronously; HandleFlagChanged may release us.
 			Story->ApplyEffect(HomeEffect);
 			return true;
@@ -414,6 +422,12 @@ void ULureFollowerComponent::StartSniff(AActor* Lure)
 	const UWorld* World = GetWorld();
 	SniffEndTime = (World ? World->GetTimeSeconds() : 0.0) + SniffTime;
 	SetState(EState::Sniffing, *GetNameSafe(Lure));
+
+	USoundBase* Sound = SniffSound ? SniffSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_Hover.SFX_UI_Hover"));
+	if (Sound && GetOwner())
+	{
+		UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Sound, GetOwner()->GetActorLocation(), 0.8f, 1.2f);
+	}
 }
 
 void ULureFollowerComponent::Release(const TCHAR* Reason)

@@ -68,6 +68,14 @@ void UFadeSubsystem::FadeIn(float Duration)
 		CameraManager->StartCameraFade(1.0f, 0.0f, Duration, DefaultFadeColor, false, false);
 	}
 
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			Settings->PlayWindowToggleSound();
+		}
+	}
+
 	bPendingFadeIn = false;
 
 	if (UWorld* World = GetWorld())

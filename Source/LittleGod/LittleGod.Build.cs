@@ -23,7 +23,8 @@ public class LittleGod : ModuleRules
 			"DeveloperSettings",
 			"NavigationSystem",
 			"LevelSequence",
-			"MovieScene"
+			"MovieScene",
+			"PhysicsCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Niagara" });
@@ -43,6 +44,7 @@ public class LittleGod : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"LittleGod",
+			"LittleGod/Audio",
 			"LittleGod/Checkpoint",
 			"LittleGod/Story",
 			"LittleGod/Routine",

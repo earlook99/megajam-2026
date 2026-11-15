@@ -35,10 +35,28 @@ protected:
 	TObjectPtr<USlider> SFXSlider;
 
 	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<USlider> FootstepSlider;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<USlider> AmbienceSlider;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<USlider> VoiceSlider;
+
+	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> BGMValueText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> SFXValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> FootstepValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> AmbienceValueText;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> VoiceValueText;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> BackButton;
@@ -54,9 +72,27 @@ private:
 	void HandleSFXValueChanged(float Value);
 
 	UFUNCTION()
+	void HandleFootstepValueChanged(float Value);
+
+	UFUNCTION()
+	void HandleAmbienceValueChanged(float Value);
+
+	UFUNCTION()
+	void HandleVoiceValueChanged(float Value);
+
+	UFUNCTION()
 	void HandleBackClicked();
+
+	UFUNCTION()
+	void HandleButtonHovered();
 
 	UGameSettingsSubsystem* GetSettingsSubsystem() const;
 	void UpdateVolumeText(UTextBlock* TextBlock, float Volume) const;
+	void EnsureCategorySlidersCreated();
+
+	double LastBGMSliderSoundTime = 0.0;
+	float LastBGMSoundValue = -1.0f;
+	double LastSFXSliderSoundTime = 0.0;
+	float LastSFXSoundValue = -1.0f;
 };
 

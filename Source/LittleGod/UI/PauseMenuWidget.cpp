@@ -8,15 +8,25 @@
 #include "Blueprint/WidgetTree.h"
 #include "LittleGodGameMode.h"
 #include "Checkpoint/CheckpointSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 
 void UPauseMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayWindowToggleSound();
+		}
+	}
+
 	if (ResumeButton)
 	{
 		ResumeButton->OnClicked.AddUniqueDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
+		ResumeButton->OnHovered.AddUniqueDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 
 		// If RestartCheckpointButton is not pre-bound in the UMG asset, create and insert it dynamically
 		if (!RestartCheckpointButton)
@@ -91,39 +101,54 @@ void UPauseMenuWidget::NativeConstruct()
 	if (RestartCheckpointButton)
 	{
 		RestartCheckpointButton->OnClicked.AddUniqueDynamic(this, &UPauseMenuWidget::HandleRestartCheckpointClicked);
+		RestartCheckpointButton->OnHovered.AddUniqueDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 
 	if (SettingsButton)
 	{
 		SettingsButton->OnClicked.AddUniqueDynamic(this, &UPauseMenuWidget::HandleSettingsClicked);
+		SettingsButton->OnHovered.AddUniqueDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 
 	if (MainMenuButton)
 	{
 		MainMenuButton->OnClicked.AddUniqueDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
+		MainMenuButton->OnHovered.AddUniqueDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 }
 
 void UPauseMenuWidget::NativeDestruct()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayWindowCloseSound();
+		}
+	}
+
 	if (ResumeButton)
 	{
 		ResumeButton->OnClicked.RemoveDynamic(this, &UPauseMenuWidget::HandleResumeClicked);
+		ResumeButton->OnHovered.RemoveDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 
 	if (RestartCheckpointButton)
 	{
 		RestartCheckpointButton->OnClicked.RemoveDynamic(this, &UPauseMenuWidget::HandleRestartCheckpointClicked);
+		RestartCheckpointButton->OnHovered.RemoveDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 
 	if (SettingsButton)
 	{
 		SettingsButton->OnClicked.RemoveDynamic(this, &UPauseMenuWidget::HandleSettingsClicked);
+		SettingsButton->OnHovered.RemoveDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 
 	if (MainMenuButton)
 	{
 		MainMenuButton->OnClicked.RemoveDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
+		MainMenuButton->OnHovered.RemoveDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
 
 	Super::NativeDestruct();
@@ -131,6 +156,14 @@ void UPauseMenuWidget::NativeDestruct()
 
 void UPauseMenuWidget::HandleResumeClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonClickSound();
+		}
+	}
+
 	if (OnResumeRequested.IsBound())
 	{
 		OnResumeRequested.Broadcast();
@@ -143,6 +176,14 @@ void UPauseMenuWidget::HandleResumeClicked()
 
 void UPauseMenuWidget::HandleRestartCheckpointClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonClickSound();
+		}
+	}
+
 	CloseSettingsOverlay();
 	UGameplayStatics::SetGamePaused(this, false);
 	RemoveFromParent();
@@ -164,14 +205,41 @@ void UPauseMenuWidget::HandleRestartCheckpointClicked()
 
 void UPauseMenuWidget::HandleSettingsClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonClickSound();
+		}
+	}
+
 	OpenSettingsOverlay();
 }
 
 void UPauseMenuWidget::HandleMainMenuClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonCancelSound();
+		}
+	}
+
 	CloseSettingsOverlay();
 	UGameplayStatics::SetGamePaused(this, false);
 	RemoveFromParent();
 	TransitionToTitleLevel();
+}
+
+void UPauseMenuWidget::HandleButtonHovered()
+{
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonHoverSound();
+		}
+	}
 }
 

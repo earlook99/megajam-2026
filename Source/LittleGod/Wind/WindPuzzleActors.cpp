@@ -9,6 +9,9 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundAttenuation.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -187,6 +190,11 @@ void AWindFireSource::OnInteract_Implementation(AActor* Interactor)
 	if (AWindLantern* Lantern = Cast<AWindLantern>(Carried))
 	{
 		Lantern->SetLit(true);
+		USoundBase* Sound = IgniteSound ? IgniteSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Popup.SFX_Notify_Popup"));
+		if (Sound)
+		{
+			UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Sound, GetActorLocation());
+		}
 	}
 
 	if (UGameInstance* GI = GetGameInstance())
@@ -523,6 +531,13 @@ void AWindCompassBinnacle::OnInteract_Implementation(AActor* Interactor)
 	if (!bIsHoodClosed)
 	{
 		bIsHoodClosed = true;
+
+		USoundBase* HoodSound = CloseHoodSound ? CloseHoodSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Close.SFX_Action_Close"));
+		if (HoodSound)
+		{
+			UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, HoodSound, GetActorLocation());
+		}
+
 		if (UGameInstance* GI = GetGameInstance())
 		{
 			if (UStoryStateSubsystem* Story = GI->GetSubsystem<UStoryStateSubsystem>())
@@ -538,6 +553,11 @@ void AWindCompassBinnacle::OnInteract_Implementation(AActor* Interactor)
 		if (bCarryingLitLantern)
 		{
 			bIsCompassLit = true;
+			USoundBase* LampSound = IgniteSound ? IgniteSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Popup.SFX_Notify_Popup"));
+			if (LampSound)
+			{
+				UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, LampSound, GetActorLocation());
+			}
 		}
 
 		RefreshVisualState();
@@ -548,6 +568,11 @@ void AWindCompassBinnacle::OnInteract_Implementation(AActor* Interactor)
 	if (bCarryingLitLantern && !bIsCompassLit)
 	{
 		bIsCompassLit = true;
+		USoundBase* LampSound = IgniteSound ? IgniteSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Popup.SFX_Notify_Popup"));
+		if (LampSound)
+		{
+			UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, LampSound, GetActorLocation());
+		}
 		RefreshVisualState();
 		CheckSolvedAndDockLantern(Interactor);
 	}
@@ -749,6 +774,19 @@ void AWindBucketPulley::Tick(float DeltaTime)
 			if (GustStrikeProgress >= 1.0f)
 			{
 				bSailLowered = true;
+
+				USoundBase* Clank = PulleyClankSound ? PulleyClankSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Place.SFX_Action_Place"));
+				if (Clank)
+				{
+					UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Clank, PulleyMesh ? PulleyMesh->GetComponentLocation() : GetActorLocation());
+				}
+
+				USoundBase* Rope = RopePullSound ? RopePullSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Open.SFX_Action_Open"));
+				if (Rope)
+				{
+					UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Rope, SailMesh ? SailMesh->GetComponentLocation() : GetActorLocation());
+				}
+
 				if (UGameInstance* GI = GetGameInstance())
 				{
 					if (UStoryStateSubsystem* Story = GI->GetSubsystem<UStoryStateSubsystem>())
@@ -837,6 +875,12 @@ void AWindBucketPulley::OnInteract_Implementation(AActor* Interactor)
 
 	bBucketUnhooked = true;
 	GustStrikeProgress = 0.0f;
+
+	USoundBase* Sound = UnhookSound ? UnhookSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Action_Unhook.SFX_Action_Unhook"));
+	if (Sound)
+	{
+		UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Sound, GetActorLocation());
+	}
 
 	if (UGameInstance* GI = GetGameInstance())
 	{
@@ -929,6 +973,17 @@ void AWindHangingLamp::Tick(float DeltaTime)
 		float PitchDeg = 0.0f;
 		CachedDirector->GetCurrentRollPitch(RollDeg, PitchDeg);
 		PendulumPivot->SetRelativeRotation(FRotator(-PitchDeg * TiltVisualMultiplier, 0.0f, -RollDeg * TiltVisualMultiplier));
+
+		const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		if (FMath::Abs(RollDeg) > 4.0f && (Now - LastCreakTime > 3.5f))
+		{
+			LastCreakTime = Now;
+			USoundBase* Creak = ShipCreakSound ? ShipCreakSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Wind_ShipCreak.SFX_Wind_ShipCreak"));
+			if (Creak)
+			{
+				UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, Creak, GetActorLocation(), 0.7f, FMath::RandRange(0.9f, 1.1f));
+			}
+		}
 	}
 }
 
@@ -969,11 +1024,20 @@ AWindBilgeWater::AWindBilgeWater()
 	LeakSprayMesh->SetRelativeRotation(FRotator(0.0f, 0.0f, 90.0f));
 	LeakSprayMesh->SetRelativeScale3D(FVector(0.35f, 0.35f, 0.85f));
 	LeakSprayMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	LeakAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("LeakAudioComponent"));
+	LeakAudioComponent->SetupAttachment(SceneRoot);
+	LeakAudioComponent->bAutoActivate = false;
 }
 
 void AWindBilgeWater::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (LeakAudioComponent && !LeakAudioComponent->AttenuationSettings)
+	{
+		LeakAudioComponent->AttenuationSettings = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/Game/Audio/SA_WorldDefault.SA_WorldDefault"));
+	}
 
 	CachedDirector = Cast<AWindShipDirector>(UGameplayStatics::GetActorOfClass(this, AWindShipDirector::StaticClass()));
 
@@ -995,6 +1059,16 @@ void AWindBilgeWater::BeginPlay()
 		WaterPlaneMesh->SetVisibility(!bLeakPlugged, true);
 	}
 	SetActorHiddenInGame(bLeakPlugged);
+
+	if (!bLeakPlugged)
+	{
+		USoundBase* LeakSound = WaterLeakSound ? WaterLeakSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Wind_WaterLeak.SFX_Wind_WaterLeak"));
+		if (LeakSound && LeakAudioComponent)
+		{
+			LeakAudioComponent->SetSound(LeakSound);
+			LeakAudioComponent->FadeIn(1.0f);
+		}
+	}
 }
 
 void AWindBilgeWater::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -1024,6 +1098,11 @@ void AWindBilgeWater::HandleStoryFlagChanged(FName Flag, bool bNewValue)
 			WaterPlaneMesh->SetVisibility(!bLeakPlugged, true);
 		}
 		SetActorHiddenInGame(bLeakPlugged);
+
+		if (bLeakPlugged && LeakAudioComponent && LeakAudioComponent->IsPlaying())
+		{
+			LeakAudioComponent->FadeOut(1.5f, 0.0f);
+		}
 	}
 }
 

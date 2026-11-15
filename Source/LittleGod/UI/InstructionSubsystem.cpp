@@ -3,6 +3,7 @@
 #include "UI/InstructionSubsystem.h"
 #include "UI/InstructionPopupWidget.h"
 #include "UI/UISettings.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "LittleGod.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
@@ -131,11 +132,11 @@ void UInstructionSubsystem::HandlePopupDismissed(FName DismissedInstructionId)
 		return;
 	}
 
-	if (const UUISettings* UISettings = GetDefault<UUISettings>())
+	if (UGameInstance* GI = World->GetGameInstance())
 	{
-		if (USoundBase* Sound = UISettings->UIWindowCloseSound.LoadSynchronous())
+		if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
 		{
-			UGameplayStatics::PlaySound2D(World, Sound);
+			Settings->PlayWindowCloseSound();
 		}
 	}
 

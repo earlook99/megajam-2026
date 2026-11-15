@@ -52,5 +52,8 @@ private:
 
 	UFUNCTION()
 	void HandleMainMenuClicked();
+
+	UFUNCTION()
+	void HandleButtonHovered();
 };
 

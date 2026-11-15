@@ -86,6 +86,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|FireSource")
 	FString OnLitEffect = TEXT("Wind_LanternLit");
 
+	/** Sound played when the lantern is lit from this stove. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|FireSource|Audio")
+	TObjectPtr<USoundBase> IgniteSound;
+
 	// ~Begin IInteractable Interface
 	virtual void OnInteract_Implementation(AActor* Interactor) override;
 	virtual bool CanInteract_Implementation(AActor* Interactor) const override;
@@ -155,6 +159,14 @@ public:
 	/** Story flag set when the compass lamp is lit AND protected by the wind-shield hood. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Compass")
 	FString CompassLitFlag = TEXT("Wind_CompassLit");
+
+	/** Sound played when closing the wind-shield hood. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Compass|Audio")
+	TObjectPtr<USoundBase> CloseHoodSound;
+
+	/** Sound played when lighting the compass lamp. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Compass|Audio")
+	TObjectPtr<USoundBase> IgniteSound;
 
 	// ~Begin IInteractable Interface
 	virtual void OnInteract_Implementation(AActor* Interactor) override;
@@ -228,6 +240,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Pulley")
 	FString SailLoweredFlag = TEXT("Wind_SailLowered");
 
+	/** Sound played when unhooking the bucket latch. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Pulley|Audio")
+	TObjectPtr<USoundBase> UnhookSound;
+
+	/** Sound played when the swinging bucket strikes the pulley. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Pulley|Audio")
+	TObjectPtr<USoundBase> PulleyClankSound;
+
+	/** Sound played when reefing the sail ropes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|Pulley|Audio")
+	TObjectPtr<USoundBase> RopePullSound;
+
 	// ~Begin IInteractable Interface
 	virtual void OnInteract_Implementation(AActor* Interactor) override;
 	virtual bool CanInteract_Implementation(AActor* Interactor) const override;
@@ -278,8 +302,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|HangingLamp")
 	float TiltVisualMultiplier = 2.5f;
 
+	/** Sound played as the ship rocks and the lamp swings. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|HangingLamp|Audio")
+	TObjectPtr<USoundBase> ShipCreakSound;
+
 private:
 	TWeakObjectPtr<AWindShipDirector> CachedDirector;
+	float LastCreakTime = 0.0f;
 };
 
 /**
@@ -309,6 +338,14 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> LeakSprayMesh;
+
+	/** Continuous water leaking audio component active until the leak is plugged. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<class UAudioComponent> LeakAudioComponent;
+
+	/** Sound asset played while water is leaking into the hold. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|BilgeWater|Audio")
+	TObjectPtr<USoundBase> WaterLeakSound;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Wind|BilgeWater")
 	FString LeakPluggedFlag = TEXT("Wind_LeakPlugged");

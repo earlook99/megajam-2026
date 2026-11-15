@@ -3,6 +3,7 @@
 #include "Wind/WindWeather.h"
 #include "Components/LightComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/AudioComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetMaterialLibrary.h"
@@ -11,6 +12,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Engine/GameInstance.h"
+#include "UI/GameSettingsSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWindWeather, Log, All);
 
@@ -59,6 +62,10 @@ AWindWeather::AWindWeather()
 	StreakComponent = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Streaks"));
 	StreakComponent->SetupAttachment(SceneRoot);
 	StreakComponent->SetAutoActivate(false);
+
+	AmbienceAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AmbienceAudioComponent"));
+	AmbienceAudioComponent->SetupAttachment(SceneRoot);
+	AmbienceAudioComponent->bAutoActivate = false;
 }
 
 void AWindWeather::OnConstruction(const FTransform& Transform)
@@ -90,6 +97,15 @@ void AWindWeather::BeginPlay()
 		UE_LOG(LogWindWeather, Warning, TEXT("%s: no AWindShipDirector in the level, weather stays idle."), *GetName());
 	}
 
+	if (AmbienceAudioComponent)
+	{
+		USoundBase* AmbSound = AmbienceLoopSound ? AmbienceLoopSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Wind_AmbStorm.SFX_Wind_AmbStorm"));
+		if (AmbSound)
+		{
+			AmbienceAudioComponent->SetSound(AmbSound);
+			AmbienceAudioComponent->FadeIn(1.5f);
+		}
+	}
 	using namespace WindWeatherParams;
 	if (SprayMaterial)
 	{
@@ -154,6 +170,10 @@ void AWindWeather::Tick(float DeltaSeconds)
 		RainComponent->Deactivate();
 		SprayComponent->Deactivate();
 		StreakComponent->Deactivate();
+		if (AmbienceAudioComponent && AmbienceAudioComponent->IsPlaying())
+		{
+			AmbienceAudioComponent->FadeOut(2.0f, 0.0f);
+		}
 	}
 }
 
@@ -193,6 +213,22 @@ void AWindWeather::UpdatePrecipitation(float GustIntensity)
 	const FVector RainDir = (RainFallDir * RainFallSpeed + Wind).GetSafeNormal(UE_SMALL_NUMBER, WindDir);
 	const FVector StreakDir = FMath::Lerp(WindDir, RainDir, StreakRainAlign).GetSafeNormal(UE_SMALL_NUMBER, WindDir);
 	StreakComponent->SetVariableVec3(WindVelocity, StreakDir * StormWindSpeed * StreakSpeedScale);
+
+	if (AmbienceAudioComponent && AmbienceAudioComponent->IsPlaying())
+	{
+		float MasterSFX = 1.0f;
+		float AmbienceVol = 1.0f;
+		if (UGameInstance* GI = GetGameInstance())
+		{
+			if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+			{
+				MasterSFX = Settings->GetSFXVolume();
+				AmbienceVol = Settings->GetAmbienceVolume();
+			}
+		}
+		const float TargetVol = FMath::Lerp(0.4f, 1.0f, Gust) * Storm * MasterSFX * AmbienceVol;
+		AmbienceAudioComponent->SetVolumeMultiplier(TargetVol);
+	}
 }
 
 void AWindWeather::UpdateLightning(float DeltaSeconds)
@@ -203,6 +239,27 @@ void AWindWeather::UpdateLightning(float DeltaSeconds)
 	if (Phase == EGustPhase::Inhaling && LastPhase != EGustPhase::Inhaling)
 	{
 		bBigStrikeDone = false;
+		USoundBase* InhaleSound = GustInhaleSound ? GustInhaleSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Suspicion_Warn.SFX_Suspicion_Warn"));
+		if (InhaleSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, InhaleSound, GetActorLocation());
+		}
+	}
+	else if (Phase == EGustPhase::Blowing && LastPhase != EGustPhase::Blowing)
+	{
+		USoundBase* BlowSound = GustBlowSound ? GustBlowSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Suspicion_Warn.SFX_Suspicion_Warn"));
+		if (BlowSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, BlowSound, GetActorLocation(), 1.25f);
+		}
+	}
+	else if ((Phase == EGustPhase::Calm || Phase == EGustPhase::Subside) && (LastPhase == EGustPhase::Blowing))
+	{
+		USoundBase* CalmSound = GustCalmSound ? GustCalmSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Popup.SFX_Notify_Popup"));
+		if (CalmSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, CalmSound, GetActorLocation());
+		}
 	}
 
 	// Once the storm is calming no new strikes start; an in-progress flash still fades below.
@@ -262,6 +319,12 @@ void AWindWeather::StrikeLightning(bool bBig)
 	}
 
 	FlashLux = FMath::Max(FlashLux, bBig ? BigFlashLux : SmallFlashLux);
+
+	USoundBase* Thunder = ThunderSound ? ThunderSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Suspicion_Bust.SFX_Suspicion_Bust"));
+	if (Thunder)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Thunder, GetActorLocation(), bBig ? 1.5f : 0.85f, FMath::RandRange(0.85f, 1.15f));
+	}
 }
 
 void AWindWeather::ApplyFlash()

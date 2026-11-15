@@ -69,6 +69,9 @@ private:
 	void HandleSettingsClicked();
 
 	UFUNCTION()
+	void HandleButtonHovered();
+
+	UFUNCTION()
 	void HandleQuitClicked();
 
 	void RefreshContinueButtonState();

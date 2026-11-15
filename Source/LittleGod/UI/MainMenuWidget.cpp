@@ -2,6 +2,7 @@
 
 #include "UI/MainMenuWidget.h"
 #include "Checkpoint/CheckpointSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "Components/Button.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -131,22 +132,26 @@ void UMainMenuWidget::NativeConstruct()
 	if (StartButton)
 	{
 		StartButton->OnClicked.AddUniqueDynamic(this, &UMainMenuWidget::HandleStartClicked);
+		StartButton->OnHovered.AddUniqueDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 
 	if (ContinueButton)
 	{
 		ContinueButton->OnClicked.AddUniqueDynamic(this, &UMainMenuWidget::HandleContinueClicked);
+		ContinueButton->OnHovered.AddUniqueDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 		RefreshContinueButtonState();
 	}
 
 	if (SettingsButton)
 	{
 		SettingsButton->OnClicked.AddUniqueDynamic(this, &UMainMenuWidget::HandleSettingsClicked);
+		SettingsButton->OnHovered.AddUniqueDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 
 	if (QuitButton)
 	{
 		QuitButton->OnClicked.AddUniqueDynamic(this, &UMainMenuWidget::HandleQuitClicked);
+		QuitButton->OnHovered.AddUniqueDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 }
 
@@ -157,21 +162,25 @@ void UMainMenuWidget::NativeDestruct()
 	if (StartButton)
 	{
 		StartButton->OnClicked.RemoveDynamic(this, &UMainMenuWidget::HandleStartClicked);
+		StartButton->OnHovered.RemoveDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 
 	if (ContinueButton)
 	{
 		ContinueButton->OnClicked.RemoveDynamic(this, &UMainMenuWidget::HandleContinueClicked);
+		ContinueButton->OnHovered.RemoveDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 
 	if (SettingsButton)
 	{
 		SettingsButton->OnClicked.RemoveDynamic(this, &UMainMenuWidget::HandleSettingsClicked);
+		SettingsButton->OnHovered.RemoveDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 
 	if (QuitButton)
 	{
 		QuitButton->OnClicked.RemoveDynamic(this, &UMainMenuWidget::HandleQuitClicked);
+		QuitButton->OnHovered.RemoveDynamic(this, &UMainMenuWidget::HandleButtonHovered);
 	}
 
 	Super::NativeDestruct();
@@ -179,6 +188,14 @@ void UMainMenuWidget::NativeDestruct()
 
 void UMainMenuWidget::HandleStartClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonClickSound();
+		}
+	}
+
 	bool bHasExistingSave = false;
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -199,6 +216,14 @@ void UMainMenuWidget::HandleStartClicked()
 
 void UMainMenuWidget::HandleContinueClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonClickSound();
+		}
+	}
+
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		if (UCheckpointSubsystem* CheckpointSubsystem = GameInstance->GetSubsystem<UCheckpointSubsystem>())
@@ -217,12 +242,39 @@ void UMainMenuWidget::HandleContinueClicked()
 
 void UMainMenuWidget::HandleSettingsClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonClickSound();
+		}
+	}
+
 	OpenSettingsOverlay();
 }
 
 void UMainMenuWidget::HandleQuitClicked()
 {
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonCancelSound();
+		}
+	}
+
 	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+}
+
+void UMainMenuWidget::HandleButtonHovered()
+{
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* SettingsSubsystem = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			SettingsSubsystem->PlayButtonHoverSound();
+		}
+	}
 }
 
 void UMainMenuWidget::RefreshContinueButtonState()

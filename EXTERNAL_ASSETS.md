@@ -177,3 +177,24 @@ All clips below are retargeted onto the team's villager meshes (`SK_VillagerChil
 - **Unreal Engine 5.8**: Core game engine and runtime.
 - **Blender 4.x / Auto-Rig Pro**: 3D character and prop modeling, skeletal rigging.
 - **Audacity / REAPER**: Audio trimming, normalisation, and format conversions.
+
+---
+
+## 3. AI-Generated Assets (2026 Epic AI MegaJam)
+
+Custom game audio designed and synthesized via AI DSP (Digital Signal Processing) & procedural spectral audio algorithms:
+
+| Target Asset | Role | Generation Method & Acoustic Profile | Status |
+| :--- | :--- | :--- | :--- |
+| `SFX_UI_SliderTick` | Volume Slider Step Adjust | 38ms marimba/wood micro-tick (580Hz fundamental + 1160Hz harmonic, steep exponential decay, anti-clipping) | Created & Imported |
+| `SFX_UI_WindowCloseSoft` | Menu / Window Soft Close | 130ms gentle watercolor paper tuck & felt landing pop (pink-noise slide + 260Hz damped tap) | Created & Imported |
+| `SFX_UI_WindowOpenSoft` | Menu / Dialogue Soft Open | 125ms warm paper rustle + rising wooden resonance (replaces harsh 8.2kHz click) | Created & Imported |
+| `SFX_Sun_PotBoil` | Stove Pot Simmer (Loop) | 4.0s seamless bubbling water simmer (stochastic sine-burst bubble pop model 450-1300Hz + warm low rumble) | Created & Imported |
+| `SFX_Snow_RollLoop` | Snowball Roll Texture (Loop) | 3.5s seamless snowball powder crunch (filtered noise modulated by 1.8Hz rotational cadence) | Created & Imported |
+| `SFX_Wind_WaterLeak` | Bilge Water Inrush (Loop) | 3.6s seamless hydrodynamic water inrush (3-stage moving formant liquid turbulence + filtered splash bursts) | Created & Imported |
+| `SFX_Sun_AmbDay` | Sun Chapter Daytime Ambience (Loop) | 6.0s seamless warm daytime breeze & rustling leaves (pure ambient bed; birds spawned dynamically) | Created & Imported |
+| `SFX_Sun_AmbCrickets` | Sun Chapter Evening Ambience (Loop) | 6.0s seamless pastoral ambience (3-voice cricket chirps; crossfades in as sun sets across story stages) | Created & Imported |
+| `SFX_Bird_Chirp_01~05` | Daytime Dynamic Bird Chirps (One-shot) | 5 distinct acoustic bird chirps (2.2kHz-4.5kHz harmonic sweeps & trills, randomly spatialized around player) | Created & Imported |
+| `SFX_Snow_WinterWind` | Snow Chapter Ambience (Loop) | 6.0s seamless winter wind (slow LFO-modulated resonant bandpass sweeps at 200-600Hz, peaceful atmosphere) | Created & Imported |
+| `SFX_Wind_AmbStorm` | Wind Chapter Storm Ambience (Loop) | 6.0s seamless ocean storm (40-120Hz deep ocean surge + wave crest swells + ship rigging whistle at 920-1070Hz) | Created & Imported |
+| `SA_WorldDefault` | 3D World Sound Attenuation | Sphere 200cm inner radius, 1200cm falloff, 3D binaural spatialization listener override on player pawn | Created & Configured |

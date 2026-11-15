@@ -13,6 +13,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "Audio/FootstepComponent.h"
 
 namespace
 {
@@ -106,6 +107,18 @@ void URoutineComponent::BeginPlay()
 	if (URoutineSubsystem* Subsystem = GetWorld() ? GetWorld()->GetSubsystem<URoutineSubsystem>() : nullptr)
 	{
 		Subsystem->RegisterComponent(this);
+	}
+
+	if (ACharacter* Char = GetCharacter())
+	{
+		if (!Char->FindComponentByClass<UFootstepComponent>())
+		{
+			UFootstepComponent* Footsteps = NewObject<UFootstepComponent>(Char, TEXT("FootstepComponent"));
+			if (Footsteps)
+			{
+				Footsteps->RegisterComponent();
+			}
+		}
 	}
 }
 

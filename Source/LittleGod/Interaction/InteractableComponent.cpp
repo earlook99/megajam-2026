@@ -9,6 +9,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Engine.h"
 #include "Kismet/GameplayStatics.h"
+#include "Story/DialogueStarterComponent.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "LittleGod.h"
 
 UInteractableComponent::UInteractableComponent()
@@ -86,17 +88,23 @@ void UInteractableComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 void UInteractableComponent::PlayPeriodicSound()
 {
 	USoundBase* SoundToPlay = InteractSound;
-	if (!SoundToPlay)
+	if (!SoundToPlay && !bSuppressDefaultSound)
 	{
-		if (const UUISettings* Settings = GetDefault<UUISettings>())
+		const FString PromptStr = PromptText.ToString();
+		const bool bIsTalk = PromptStr.Contains(TEXT("Talk")) || PromptStr.Contains(TEXT("대화"));
+		const bool bHasDialogue = GetOwner() && GetOwner()->FindComponentByClass<UDialogueStarterComponent>() != nullptr;
+		if (!bIsTalk && !bHasDialogue)
 		{
-			SoundToPlay = Settings->DefaultInteractSound.LoadSynchronous();
+			if (const UUISettings* Settings = GetDefault<UUISettings>())
+			{
+				SoundToPlay = Settings->DefaultInteractSound.LoadSynchronous();
+			}
 		}
 	}
 
 	if (SoundToPlay)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetComponentLocation());
+		UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, SoundToPlay, GetComponentLocation());
 	}
 }
 
@@ -192,17 +200,23 @@ void UInteractableComponent::TriggerInteract(AActor* Interactor)
 	OnInteracted.Broadcast(Interactor);
 
 	USoundBase* SoundToPlay = InteractSound;
-	if (!SoundToPlay)
+	if (!SoundToPlay && !bSuppressDefaultSound)
 	{
-		if (const UUISettings* Settings = GetDefault<UUISettings>())
+		const FString PromptStr = PromptText.ToString();
+		const bool bIsTalk = PromptStr.Contains(TEXT("Talk")) || PromptStr.Contains(TEXT("대화"));
+		const bool bHasDialogue = GetOwner() && GetOwner()->FindComponentByClass<UDialogueStarterComponent>() != nullptr;
+		if (!bIsTalk && !bHasDialogue)
 		{
-			SoundToPlay = Settings->DefaultInteractSound.LoadSynchronous();
+			if (const UUISettings* Settings = GetDefault<UUISettings>())
+			{
+				SoundToPlay = Settings->DefaultInteractSound.LoadSynchronous();
+			}
 		}
 	}
 
 	if (SoundToPlay)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, SoundToPlay, GetComponentLocation());
+		UGameSettingsSubsystem::PlayWorldSoundAtLocation(this, SoundToPlay, GetComponentLocation());
 	}
 
 	if (AActor* Owner = GetOwner())

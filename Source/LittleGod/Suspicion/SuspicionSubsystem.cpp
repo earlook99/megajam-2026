@@ -4,6 +4,7 @@
 #include "Story/StorySequenceSubsystem.h"
 #include "UI/UISettings.h"
 #include "Components/AudioComponent.h"
+#include "Sound/SoundWave.h"
 #include "Kismet/GameplayStatics.h"
 #include "LittleGod.h"
 #include "Engine/Engine.h"
@@ -17,11 +18,15 @@ bool USuspicionSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType)
 
 void USuspicionSubsystem::Deinitialize()
 {
-	if (SuspicionLoopComponent && SuspicionLoopComponent->IsPlaying())
+	if (SuspicionLoopComponent)
 	{
-		SuspicionLoopComponent->Stop();
+		if (SuspicionLoopComponent->IsPlaying())
+		{
+			SuspicionLoopComponent->Stop();
+		}
+		SuspicionLoopComponent->DestroyComponent();
+		SuspicionLoopComponent = nullptr;
 	}
-	SuspicionLoopComponent = nullptr;
 
 	Super::Deinitialize();
 }
@@ -231,7 +236,7 @@ void USuspicionSubsystem::ApplySuspicionValue(float TargetSuspicion)
 
 void USuspicionSubsystem::UpdateSuspicionLoopAudio()
 {
-	const bool bShouldPlay = (IsBeingDetected() || CurrentSuspicion > 0.0f) && !IsSuspicionPaused() && !IsMaxSuspicion();
+	const bool bShouldPlay = IsBeingDetected() && !IsSuspicionPaused() && !IsMaxSuspicion();
 
 	if (bShouldPlay)
 	{
@@ -247,6 +252,11 @@ void USuspicionSubsystem::UpdateSuspicionLoopAudio()
 			return;
 		}
 
+		if (USoundWave* SoundWave = Cast<USoundWave>(LoopSound))
+		{
+			SoundWave->bLooping = true;
+		}
+
 		UWorld* World = GetWorld();
 		if (!World)
 		{
@@ -255,20 +265,25 @@ void USuspicionSubsystem::UpdateSuspicionLoopAudio()
 
 		if (!SuspicionLoopComponent || !IsValid(SuspicionLoopComponent))
 		{
-			SuspicionLoopComponent = UGameplayStatics::SpawnSound2D(World, LoopSound, 0.0f, 1.0f, 0.0f, nullptr, true);
+			SuspicionLoopComponent = UGameplayStatics::SpawnSound2D(World, LoopSound, 0.0f, 1.0f, 0.0f, nullptr, false);
 		}
 
 		if (SuspicionLoopComponent)
 		{
-			// Louder volume curve: starts at 1.0 and ramps up to 2.5 as suspicion nears max
-			const float TargetVolume = FMath::Lerp(1.0f, 2.5f, GetSuspicionPercent());
+			// Clean dynamic curve: volume 0.55 -> 1.65 (punchy at max), pitch 1.0 -> 1.3
+			const float SuspicionPercent = GetSuspicionPercent();
+			const float TargetVolume = FMath::Lerp(0.55f, 1.65f, SuspicionPercent);
+			const float TargetPitch = FMath::Lerp(1.0f, 1.3f, SuspicionPercent);
+
 			if (!SuspicionLoopComponent->IsPlaying())
 			{
 				SuspicionLoopComponent->FadeIn(0.4f, TargetVolume);
+				SuspicionLoopComponent->SetPitchMultiplier(TargetPitch);
 			}
 			else
 			{
 				SuspicionLoopComponent->SetVolumeMultiplier(TargetVolume);
+				SuspicionLoopComponent->SetPitchMultiplier(TargetPitch);
 			}
 		}
 	}
@@ -276,7 +291,7 @@ void USuspicionSubsystem::UpdateSuspicionLoopAudio()
 	{
 		if (SuspicionLoopComponent && SuspicionLoopComponent->IsPlaying())
 		{
-			SuspicionLoopComponent->FadeOut(0.6f, 0.0f);
+			SuspicionLoopComponent->FadeOut(0.5f, 0.0f);
 		}
 	}
 }

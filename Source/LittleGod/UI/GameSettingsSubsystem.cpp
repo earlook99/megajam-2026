@@ -10,12 +10,18 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundAttenuation.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 
 namespace
 {
 	const TCHAR* AudioSettingsSection = TEXT("LittleGod.AudioSettings");
 	const TCHAR* BGMVolumeKey = TEXT("BGMVolume");
 	const TCHAR* SFXVolumeKey = TEXT("SFXVolume");
+	const TCHAR* FootstepVolumeKey = TEXT("FootstepVolume");
+	const TCHAR* AmbienceVolumeKey = TEXT("AmbienceVolume");
+	const TCHAR* VoiceVolumeKey = TEXT("VoiceVolume");
 
 	const TCHAR* DefaultMasterSoundMixPath = TEXT("/Game/Game/Audio/SM_Master.SM_Master");
 	const TCHAR* DefaultDialogueSoundMixPath = TEXT("/Game/Game/Audio/SM_DialogueDucking.SM_DialogueDucking");
@@ -46,6 +52,11 @@ void UGameSettingsSubsystem::Deinitialize()
 		PostWorldInitHandle.Reset();
 	}
 
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(BirdChirpTimerHandle);
+	}
+
 	if (ActiveBGMComponent)
 	{
 		ActiveBGMComponent->Stop();
@@ -67,8 +78,42 @@ void UGameSettingsSubsystem::SetSFXVolume(float NewVolume)
 {
 	SFXVolume = FMath::Clamp(NewVolume, 0.0f, 1.0f);
 	ApplyAudioSettings();
+	if (AmbienceAudioComponent)
+	{
+		AmbienceAudioComponent->SetVolumeMultiplier(AmbienceVolume * SFXVolume * 0.45f);
+	}
+	if (SecondaryAmbienceComponent)
+	{
+		SecondaryAmbienceComponent->SetVolumeMultiplier(AmbienceVolume * SFXVolume * 0.45f);
+	}
 	SaveSettings();
 	OnAudioVolumeChanged.Broadcast(BGMVolume, SFXVolume);
+}
+
+void UGameSettingsSubsystem::SetFootstepVolume(float NewVolume)
+{
+	FootstepVolume = FMath::Clamp(NewVolume, 0.0f, 1.0f);
+	SaveSettings();
+}
+
+void UGameSettingsSubsystem::SetAmbienceVolume(float NewVolume)
+{
+	AmbienceVolume = FMath::Clamp(NewVolume, 0.0f, 1.0f);
+	if (AmbienceAudioComponent)
+	{
+		AmbienceAudioComponent->SetVolumeMultiplier(AmbienceVolume * SFXVolume * 0.45f);
+	}
+	if (SecondaryAmbienceComponent)
+	{
+		SecondaryAmbienceComponent->SetVolumeMultiplier(AmbienceVolume * SFXVolume * 0.45f);
+	}
+	SaveSettings();
+}
+
+void UGameSettingsSubsystem::SetVoiceVolume(float NewVolume)
+{
+	VoiceVolume = FMath::Clamp(NewVolume, 0.0f, 1.0f);
+	SaveSettings();
 }
 
 void UGameSettingsSubsystem::ApplyAudioSettings()
@@ -215,6 +260,8 @@ bool UGameSettingsSubsystem::IsBGMPlaying() const
 
 void UGameSettingsSubsystem::HandleDialogueStarted()
 {
+	PlayWindowToggleSound();
+
 	UWorld* World = GetWorld();
 	if (!World || !World->IsGameWorld())
 	{
@@ -294,6 +341,7 @@ void UGameSettingsSubsystem::HandlePostWorldInitialization(UWorld* World, const 
 	{
 		ApplyAudioSettings();
 		BindDialogueSubsystem(World);
+		UpdateLevelAmbience(World);
 
 		// Re-spawn BGM if a persistent track was requested and the component was destroyed with the prior world
 		if (CurrentBGMSound && (!ActiveBGMComponent || !ActiveBGMComponent->IsPlaying()))
@@ -314,6 +362,9 @@ void UGameSettingsSubsystem::SaveSettings()
 
 	GConfig->SetFloat(AudioSettingsSection, BGMVolumeKey, BGMVolume, GGameUserSettingsIni);
 	GConfig->SetFloat(AudioSettingsSection, SFXVolumeKey, SFXVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(AudioSettingsSection, FootstepVolumeKey, FootstepVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(AudioSettingsSection, AmbienceVolumeKey, AmbienceVolume, GGameUserSettingsIni);
+	GConfig->SetFloat(AudioSettingsSection, VoiceVolumeKey, VoiceVolume, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
@@ -326,6 +377,9 @@ void UGameSettingsSubsystem::LoadSettings()
 
 	float LoadedBGM = 1.0f;
 	float LoadedSFX = 1.0f;
+	float LoadedFootstep = 1.0f;
+	float LoadedAmbience = 1.0f;
+	float LoadedVoice = 1.0f;
 
 	if (GConfig->GetFloat(AudioSettingsSection, BGMVolumeKey, LoadedBGM, GGameUserSettingsIni))
 	{
@@ -336,10 +390,30 @@ void UGameSettingsSubsystem::LoadSettings()
 	{
 		SFXVolume = FMath::Clamp(LoadedSFX, 0.0f, 1.0f);
 	}
+
+	if (GConfig->GetFloat(AudioSettingsSection, FootstepVolumeKey, LoadedFootstep, GGameUserSettingsIni))
+	{
+		FootstepVolume = FMath::Clamp(LoadedFootstep, 0.0f, 1.0f);
+	}
+
+	if (GConfig->GetFloat(AudioSettingsSection, AmbienceVolumeKey, LoadedAmbience, GGameUserSettingsIni))
+	{
+		AmbienceVolume = FMath::Clamp(LoadedAmbience, 0.0f, 1.0f);
+	}
+
+	if (GConfig->GetFloat(AudioSettingsSection, VoiceVolumeKey, LoadedVoice, GGameUserSettingsIni))
+	{
+		VoiceVolume = FMath::Clamp(LoadedVoice, 0.0f, 1.0f);
+	}
 }
 
 void UGameSettingsSubsystem::PlayButtonClickSound()
 {
+	if (SFXVolume <= 0.001f)
+	{
+		return;
+	}
+
 	const UUISettings* UISettings = GetDefault<UUISettings>();
 	if (!UISettings)
 	{
@@ -348,12 +422,17 @@ void UGameSettingsSubsystem::PlayButtonClickSound()
 
 	if (USoundBase* Sound = UISettings->UIButtonClickSound.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 1.0f * SFXVolume);
 	}
 }
 
 void UGameSettingsSubsystem::PlayButtonHoverSound()
 {
+	if (SFXVolume <= 0.001f)
+	{
+		return;
+	}
+
 	const UUISettings* UISettings = GetDefault<UUISettings>();
 	if (!UISettings)
 	{
@@ -362,12 +441,17 @@ void UGameSettingsSubsystem::PlayButtonHoverSound()
 
 	if (USoundBase* Sound = UISettings->UIButtonHoverSound.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 1.0f * SFXVolume);
 	}
 }
 
 void UGameSettingsSubsystem::PlayButtonCancelSound()
 {
+	if (SFXVolume <= 0.001f)
+	{
+		return;
+	}
+
 	const UUISettings* UISettings = GetDefault<UUISettings>();
 	if (!UISettings)
 	{
@@ -376,22 +460,336 @@ void UGameSettingsSubsystem::PlayButtonCancelSound()
 
 	if (USoundBase* Sound = UISettings->UIButtonCancelSound.LoadSynchronous())
 	{
-		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 1.0f * SFXVolume);
 	}
 }
 
 void UGameSettingsSubsystem::PlayObjectiveCompleteSound()
 {
-	const UUISettings* UISettings = GetDefault<UUISettings>();
-	if (!UISettings)
+	if (SFXVolume <= 0.001f)
 	{
 		return;
 	}
 
-	if (USoundBase* Sound = UISettings->UIObjectiveCompleteSound.LoadSynchronous())
+	const UUISettings* UISettings = GetDefault<UUISettings>();
+	USoundBase* Sound = UISettings ? UISettings->UIObjectiveCompleteSound.LoadSynchronous() : nullptr;
+	if (!Sound)
 	{
-		UGameplayStatics::PlaySound2D(GetWorld(), Sound);
+		Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Objective.SFX_Notify_Objective"));
 	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 1.0f * SFXVolume);
+	}
+}
+
+void UGameSettingsSubsystem::PlaySliderSound(float SliderValue)
+{
+	if (SFXVolume <= 0.001f)
+	{
+		return;
+	}
+
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_SliderTick.SFX_UI_SliderTick"));
+	if (!Sound)
+	{
+		Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_Slider.SFX_UI_Slider"));
+	}
+	if (Sound)
+	{
+		const float Pitch = FMath::Lerp(0.65f, 1.65f, FMath::Clamp(SliderValue, 0.0f, 1.0f));
+		const float Volume = 0.35f * SFXVolume;
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, Volume, Pitch);
+	}
+}
+
+void UGameSettingsSubsystem::PlayWindowToggleSound()
+{
+	if (SFXVolume <= 0.001f)
+	{
+		return;
+	}
+
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_WindowOpenSoft.SFX_UI_WindowOpenSoft"));
+	if (!Sound)
+	{
+		Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_Cancel.SFX_UI_Cancel"));
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 0.55f * SFXVolume);
+	}
+}
+
+void UGameSettingsSubsystem::PlayWindowCloseSound()
+{
+	if (SFXVolume <= 0.001f)
+	{
+		return;
+	}
+
+	USoundBase* Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_WindowCloseSoft.SFX_UI_WindowCloseSoft"));
+	if (!Sound)
+	{
+		const UUISettings* UISettings = GetDefault<UUISettings>();
+		Sound = UISettings ? UISettings->UIButtonCancelSound.LoadSynchronous() : nullptr;
+	}
+	if (!Sound)
+	{
+		Sound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_UI_Cancel.SFX_UI_Cancel"));
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySound2D(GetWorld(), Sound, 0.65f * SFXVolume);
+	}
+}
+
+void UGameSettingsSubsystem::UpdateLevelAmbience(UWorld* World)
+{
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	if (World)
+	{
+		World->GetTimerManager().ClearTimer(BirdChirpTimerHandle);
+	}
+
+	const FString MapName = World->GetMapName();
+	USoundBase* AmbSound = nullptr;
+	USoundBase* SecondarySound = nullptr;
+
+	if (MapName.Contains(TEXT("Sun")))
+	{
+		CurrentSunStage = 0;
+		TotalSunStages = 3;
+		ScheduleNextBirdChirp();
+
+		// Start with warm daytime breeze while the sun is high; crickets fade in as the sun sets
+		AmbSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Sun_AmbDay.SFX_Sun_AmbDay"));
+		SecondarySound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Sun_AmbCrickets.SFX_Sun_AmbCrickets"));
+	}
+	else if (MapName.Contains(TEXT("Snow")))
+	{
+		AmbSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Snow_SpringBirds.SFX_Snow_SpringBirds"));
+	}
+	else if (MapName.Contains(TEXT("Wind")))
+	{
+		AmbSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Wind_AmbStorm.SFX_Wind_AmbStorm"));
+	}
+
+	if (AmbienceAudioComponent && AmbienceAudioComponent->IsPlaying())
+	{
+		AmbienceAudioComponent->FadeOut(1.0f, 0.0f);
+		AmbienceAudioComponent = nullptr;
+	}
+
+	if (SecondaryAmbienceComponent && SecondaryAmbienceComponent->IsPlaying())
+	{
+		SecondaryAmbienceComponent->FadeOut(1.0f, 0.0f);
+		SecondaryAmbienceComponent = nullptr;
+	}
+
+	if (AmbSound)
+	{
+		const float InitialAmbVol = 0.45f * AmbienceVolume * SFXVolume;
+		AmbienceAudioComponent = UGameplayStatics::SpawnSound2D(World, AmbSound, InitialAmbVol, 1.0f, 0.0f, nullptr, true, false);
+		if (AmbienceAudioComponent)
+		{
+			AmbienceAudioComponent->FadeIn(2.0f, InitialAmbVol);
+		}
+	}
+
+	if (SecondarySound)
+	{
+		// Spawned muted (0.001f) at Stage 0; AStoryLightStages crossfades it up as the sun sets
+		SecondaryAmbienceComponent = UGameplayStatics::SpawnSound2D(World, SecondarySound, 0.001f, 1.0f, 0.0f, nullptr, true, false);
+		if (SecondaryAmbienceComponent)
+		{
+			SecondaryAmbienceComponent->Play();
+		}
+	}
+}
+
+void UGameSettingsSubsystem::UpdateSunAmbienceByStage(int32 Stage, int32 MaxStages, float BlendDuration)
+{
+	CurrentSunStage = Stage;
+	TotalSunStages = MaxStages;
+
+	if (CurrentSunStage >= TotalSunStages)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(BirdChirpTimerHandle);
+		}
+	}
+
+	const float Progress = FMath::Clamp(static_cast<float>(Stage) / static_cast<float>(FMath::Max(1, MaxStages)), 0.0f, 1.0f);
+	const float DayVolume = FMath::Max(0.0001f, 0.45f * (1.0f - Progress) * AmbienceVolume * SFXVolume);
+	const float CricketVolume = FMath::Max(0.0001f, 0.45f * Progress * AmbienceVolume * SFXVolume);
+	const float FadeTime = FMath::Max(0.1f, BlendDuration);
+
+	if (AmbienceAudioComponent && AmbienceAudioComponent->IsPlaying())
+	{
+		AmbienceAudioComponent->AdjustVolume(FadeTime, DayVolume);
+	}
+
+	if (SecondaryAmbienceComponent)
+	{
+		if (!SecondaryAmbienceComponent->IsPlaying())
+		{
+			SecondaryAmbienceComponent->FadeIn(FadeTime, CricketVolume);
+		}
+		else
+		{
+			SecondaryAmbienceComponent->AdjustVolume(FadeTime, CricketVolume);
+		}
+	}
+}
+
+void UGameSettingsSubsystem::ScheduleNextBirdChirp()
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld() || CurrentSunStage >= TotalSunStages)
+	{
+		return;
+	}
+
+	const float StageRatio = static_cast<float>(CurrentSunStage) / static_cast<float>(FMath::Max(1, TotalSunStages));
+	const float BaseMin = FMath::Lerp(3.5f, 7.5f, StageRatio);
+	const float BaseMax = FMath::Lerp(7.0f, 13.5f, StageRatio);
+	const float NextDelay = FMath::RandRange(BaseMin, BaseMax);
+
+	World->GetTimerManager().SetTimer(
+		BirdChirpTimerHandle,
+		this,
+		&UGameSettingsSubsystem::PlayRandomBirdChirp,
+		NextDelay,
+		false
+	);
+}
+
+void UGameSettingsSubsystem::PlayRandomBirdChirp()
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld() || CurrentSunStage >= TotalSunStages)
+	{
+		return;
+	}
+
+	if (SFXVolume <= 0.001f || AmbienceVolume <= 0.001f)
+	{
+		ScheduleNextBirdChirp();
+		return;
+	}
+
+	static const TCHAR* BirdAssetPaths[] = {
+		TEXT("/Game/Game/Audio/SFX_Bird_Chirp_01.SFX_Bird_Chirp_01"),
+		TEXT("/Game/Game/Audio/SFX_Bird_Chirp_02.SFX_Bird_Chirp_02"),
+		TEXT("/Game/Game/Audio/SFX_Bird_Chirp_03.SFX_Bird_Chirp_03"),
+		TEXT("/Game/Game/Audio/SFX_Bird_Chirp_04.SFX_Bird_Chirp_04"),
+		TEXT("/Game/Game/Audio/SFX_Bird_Chirp_05.SFX_Bird_Chirp_05"),
+	};
+
+	const int32 Choice = FMath::RandRange(0, UE_ARRAY_COUNT(BirdAssetPaths) - 1);
+	USoundBase* BirdSound = LoadObject<USoundBase>(nullptr, BirdAssetPaths[Choice]);
+
+	if (BirdSound)
+	{
+		FVector CenterLoc = FVector::ZeroVector;
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (APawn* Pawn = PC->GetPawn())
+			{
+				CenterLoc = Pawn->GetActorLocation();
+			}
+		}
+
+		const float Angle = FMath::FRand() * 2.0f * UE_PI;
+		const float Dist = FMath::RandRange(350.0f, 950.0f);
+		const FVector Offset(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, FMath::RandRange(80.0f, 260.0f));
+
+		const float ChirpVolume = FMath::RandRange(0.40f, 0.60f) * AmbienceVolume * SFXVolume;
+		const float ChirpPitch = FMath::RandRange(0.92f, 1.08f);
+
+		PlayWorldSoundAtLocation(World, BirdSound, CenterLoc + Offset, ChirpVolume, ChirpPitch, 1800.0f);
+	}
+
+	ScheduleNextBirdChirp();
+}
+
+void UGameSettingsSubsystem::PlayWorldSoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, const FVector& Location, float VolumeMultiplier, float PitchMultiplier, float MaxDistance)
+{
+	if (!WorldContextObject || !Sound)
+	{
+		return;
+	}
+
+	UWorld* World = WorldContextObject->GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	float CurrentSFXVol = 1.0f;
+	if (UGameInstance* GI = World->GetGameInstance())
+	{
+		if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+		{
+			CurrentSFXVol = Settings->GetSFXVolume();
+		}
+	}
+
+	if (CurrentSFXVol <= 0.001f)
+	{
+		return;
+	}
+
+	float FinalVolume = VolumeMultiplier * CurrentSFXVol;
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		FVector ListenerLoc = FVector::ZeroVector;
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			ListenerLoc = Pawn->GetActorLocation();
+		}
+		else
+		{
+			FRotator DummyRot;
+			PC->GetPlayerViewPoint(ListenerLoc, DummyRot);
+		}
+
+		const float Dist = FVector::Dist(Location, ListenerLoc);
+		if (Dist >= MaxDistance)
+		{
+			return;
+		}
+
+		constexpr float InnerRadius = 220.0f;
+		if (Dist > InnerRadius)
+		{
+			const float Alpha = (Dist - InnerRadius) / FMath::Max(1.0f, MaxDistance - InnerRadius);
+			FinalVolume *= FMath::Clamp(1.0f - Alpha, 0.0f, 1.0f);
+		}
+	}
+
+	if (FinalVolume <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	USoundAttenuation* Atten = LoadObject<USoundAttenuation>(nullptr, TEXT("/Game/Game/Audio/SA_WorldDefault.SA_WorldDefault"));
+	UGameplayStatics::PlaySoundAtLocation(
+		WorldContextObject,
+		Sound,
+		Location,
+		FRotator::ZeroRotator,
+		FinalVolume,
+		PitchMultiplier,
+		0.0f,
+		Atten
+	);
 }
 
 

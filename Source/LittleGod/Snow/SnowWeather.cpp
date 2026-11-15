@@ -2,6 +2,7 @@
 
 #include "Snow/SnowWeather.h"
 #include "Components/SceneComponent.h"
+#include "Components/AudioComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -49,6 +50,10 @@ ASnowWeather::ASnowWeather()
 	StopFlag = CreateDefaultSubobject<UStoryFlagComponent>(TEXT("StopFlag"));
 	StopFlag->StateCondition = TEXT("Snow_BodyPlaced,Snow_HeadPlaced,Snow_HatPlaced,Snow_NosePlaced");
 
+	AmbienceAudioComponent = CreateDefaultSubobject<UAudioComponent>(TEXT("AmbienceAudioComponent"));
+	AmbienceAudioComponent->SetupAttachment(SceneRoot);
+	AmbienceAudioComponent->bAutoActivate = false;
+
 #if WITH_EDITORONLY_DATA
 	// It follows the player, so World Partition must not unload it with the cell it was placed in.
 	bIsSpatiallyLoaded = false;
@@ -71,6 +76,16 @@ void ASnowWeather::BeginPlay()
 	if (FlakeMaterial)
 	{
 		SnowComponent->SetVariableMaterial(P::SpriteMaterial, FlakeMaterial);
+	}
+
+	if (AmbienceAudioComponent)
+	{
+		USoundBase* WindSound = WinterWindSound ? WinterWindSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Snow_WinterWind.SFX_Snow_WinterWind"));
+		if (WindSound)
+		{
+			AmbienceAudioComponent->SetSound(WindSound);
+			AmbienceAudioComponent->FadeIn(2.0f);
+		}
 	}
 	SnowComponent->SetVariableInt(P::FlakeCount, FlakeCount);
 	SnowComponent->SetVariableVec3(P::BoxSize, BoxSize);
@@ -184,7 +199,20 @@ void ASnowWeather::HandleStopStateChanged(bool bActive, bool bInstant)
 	UE_LOG(LogSnowWeather, Log, TEXT("%s: stop condition met (%s)."), *GetName(), *StopFlag->StateCondition);
 	bStopping = true;
 
-	if (bInstant)
+	if (AmbienceAudioComponent && AmbienceAudioComponent->IsPlaying())
+	{
+		AmbienceAudioComponent->FadeOut(3.0f, 0.0f);
+	}
+
+	if (!bInstant)
+	{
+		USoundBase* Melt = SnowMeltSound ? SnowMeltSound.Get() : LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Notify_Objective.SFX_Notify_Objective"));
+		if (Melt)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, Melt, GetActorLocation());
+		}
+	}
+	else
 	{
 		// Restored from a checkpoint where the snow had already stopped.
 		SnowAlpha = 0.0f;
