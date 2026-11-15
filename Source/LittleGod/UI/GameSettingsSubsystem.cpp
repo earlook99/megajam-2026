@@ -3,6 +3,7 @@
 #include "UI/GameSettingsSubsystem.h"
 #include "UI/UISettings.h"
 #include "Story/DialogueSubsystem.h"
+#include "Story/StoryStateSubsystem.h"
 #include "VFX/ScentTrailActor.h"
 #include "VFX/DreamAuraActor.h"
 #include "LittleGod.h"
@@ -29,17 +30,22 @@ namespace
 	const TCHAR* DefaultDialogueSoundMixPath = TEXT("/Game/Game/Audio/SM_DialogueDucking.SM_DialogueDucking");
 	const TCHAR* DefaultBGMSoundClassPath = TEXT("/Game/Game/Audio/SC_BGM.SC_BGM");
 	const TCHAR* DefaultSFXSoundClassPath = TEXT("/Game/Game/Audio/SC_SFX.SC_SFX");
+
+	// Set by L_Snow's WeatherRecovery (FinishEffect) once the snowman is finished and the spring blend has played.
+	const FName SnowSpringFlag(TEXT("Snow_SpringCame"));
 }
 
 void UGameSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
+	if (UStoryStateSubsystem* Story = Collection.InitializeDependency<UStoryStateSubsystem>())
+	{
+		Story->OnFlagChanged.AddDynamic(this, &UGameSettingsSubsystem::HandleStoryFlagChanged);
+		BoundStoryState = Story;
+	}
+
 	LoadSettings();
-	PostWorldInitHandle = FWorldDelegates::OnPostWorldInitialization.AddUObject(
-		this,
-		&UGameSettingsSubsystem::HandlePostWorldInitialization
-	);
 	ApplyAudioSettings();
 	BindDialogueSubsystem(GetWorld());
 }
@@ -48,11 +54,11 @@ void UGameSettingsSubsystem::Deinitialize()
 {
 	UnbindDialogueSubsystem();
 
-	if (PostWorldInitHandle.IsValid())
+	if (UStoryStateSubsystem* Story = BoundStoryState.Get())
 	{
-		FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitHandle);
-		PostWorldInitHandle.Reset();
+		Story->OnFlagChanged.RemoveDynamic(this, &UGameSettingsSubsystem::HandleStoryFlagChanged);
 	}
+	BoundStoryState.Reset();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -510,11 +516,6 @@ void UGameSettingsSubsystem::NotifyLevelStarted(UWorld* World)
 	}
 }
 
-void UGameSettingsSubsystem::HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
-{
-	NotifyLevelStarted(World);
-}
-
 void UGameSettingsSubsystem::SaveSettings()
 {
 	if (!GConfig)
@@ -713,19 +714,24 @@ void UGameSettingsSubsystem::UpdateLevelAmbience(UWorld* World)
 		return;
 	}
 
-	if (World)
-	{
-		World->GetTimerManager().ClearTimer(BirdChirpTimerHandle);
-	}
+	World->GetTimerManager().ClearTimer(BirdChirpTimerHandle);
+	BirdChirpMode = EBirdChirpMode::Off;
 
 	const FString MapName = World->GetMapName();
 	USoundBase* AmbSound = nullptr;
 	USoundBase* SecondarySound = nullptr;
 
-	if (MapName.Contains(TEXT("Sun")))
+	const bool bIsSunLevel = MapName.Contains(TEXT("Sun"));
+	if (bIsSunLevel)
 	{
-		CurrentSunStage = 0;
-		TotalSunStages = 3;
+		// AStoryLightStages may already have reported this level's restored stage (e.g. after a checkpoint reload)
+		// in its BeginPlay, which runs before the player controller's. Keep it; reset only for a new level.
+		if (SunStageWorld.Get() != World)
+		{
+			CurrentSunStage = 0;
+			TotalSunStages = 3;
+		}
+		BirdChirpMode = EBirdChirpMode::SunStage;
 		ScheduleNextBirdChirp();
 
 		// Start with warm daytime breeze while the sun is high; crickets fade in as the sun sets
@@ -734,7 +740,14 @@ void UGameSettingsSubsystem::UpdateLevelAmbience(UWorld* World)
 	}
 	else if (MapName.Contains(TEXT("Snow")))
 	{
-		AmbSound = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/SFX_Snow_SpringBirds.SFX_Snow_SpringBirds"));
+		// The winter wind loop belongs to ASnowWeather. Spring birds are the Sun chapter's chirps, from the spring flag on;
+		// it is already set here when a checkpoint is reloaded after spring came.
+		const UStoryStateSubsystem* Story = BoundStoryState.Get();
+		if (Story && Story->HasFlag(SnowSpringFlag))
+		{
+			BirdChirpMode = EBirdChirpMode::Spring;
+			ScheduleNextBirdChirp();
+		}
 	}
 	else if (MapName.Contains(TEXT("Wind")))
 	{
@@ -753,33 +766,49 @@ void UGameSettingsSubsystem::UpdateLevelAmbience(UWorld* World)
 		SecondaryAmbienceComponent = nullptr;
 	}
 
+	const float InitialAmbVol = 0.45f * AmbienceVolume * SFXVolume;
+	float DayLevel = InitialAmbVol;
+	float CricketLevel = 0.0f;
+	if (bIsSunLevel)
+	{
+		GetSunAmbienceLevels(DayLevel, CricketLevel);
+	}
+
 	if (AmbSound)
 	{
-		const float InitialAmbVol = 0.45f * AmbienceVolume * SFXVolume;
 		AmbienceAudioComponent = UGameplayStatics::SpawnSound2D(World, AmbSound, InitialAmbVol, 1.0f, 0.0f, nullptr, true, false);
 		if (AmbienceAudioComponent)
 		{
-			AmbienceAudioComponent->FadeIn(2.0f, InitialAmbVol);
+			AmbienceAudioComponent->FadeIn(2.0f, DayLevel);
 		}
 	}
 
 	if (SecondarySound)
 	{
-		// Spawned muted (0.001f) at Stage 0; AStoryLightStages crossfades it up as the sun sets
-		SecondaryAmbienceComponent = UGameplayStatics::SpawnSound2D(World, SecondarySound, 0.001f, 1.0f, 0.0f, nullptr, true, false);
+		// Same volume multiplier as the day loop: the audible volume is multiplier x fade level, and the stage only moves
+		// the fade level, so the crickets start near-silent at stage 0 and AStoryLightStages crossfades them up.
+		SecondaryAmbienceComponent = UGameplayStatics::SpawnSound2D(World, SecondarySound, InitialAmbVol, 1.0f, 0.0f, nullptr, true, false);
 		if (SecondaryAmbienceComponent)
 		{
-			SecondaryAmbienceComponent->Play();
+			SecondaryAmbienceComponent->FadeIn(2.0f, CricketLevel);
 		}
 	}
+}
+
+void UGameSettingsSubsystem::GetSunAmbienceLevels(float& OutDayLevel, float& OutCricketLevel) const
+{
+	const float Progress = FMath::Clamp(static_cast<float>(CurrentSunStage) / static_cast<float>(FMath::Max(1, TotalSunStages)), 0.0f, 1.0f);
+	OutDayLevel = FMath::Max(0.0001f, 0.45f * (1.0f - Progress) * AmbienceVolume * SFXVolume);
+	OutCricketLevel = FMath::Max(0.0001f, 0.45f * Progress * AmbienceVolume * SFXVolume);
 }
 
 void UGameSettingsSubsystem::UpdateSunAmbienceByStage(int32 Stage, int32 MaxStages, float BlendDuration)
 {
 	CurrentSunStage = Stage;
 	TotalSunStages = MaxStages;
+	SunStageWorld = GetWorld();
 
-	if (CurrentSunStage >= TotalSunStages)
+	if (BirdChirpMode == EBirdChirpMode::SunStage && CurrentSunStage >= TotalSunStages)
 	{
 		if (UWorld* World = GetWorld())
 		{
@@ -787,17 +816,25 @@ void UGameSettingsSubsystem::UpdateSunAmbienceByStage(int32 Stage, int32 MaxStag
 		}
 	}
 
-	const float Progress = FMath::Clamp(static_cast<float>(Stage) / static_cast<float>(FMath::Max(1, MaxStages)), 0.0f, 1.0f);
-	const float DayVolume = FMath::Max(0.0001f, 0.45f * (1.0f - Progress) * AmbienceVolume * SFXVolume);
-	const float CricketVolume = FMath::Max(0.0001f, 0.45f * Progress * AmbienceVolume * SFXVolume);
+	float DayVolume = 0.0f;
+	float CricketVolume = 0.0f;
+	GetSunAmbienceLevels(DayVolume, CricketVolume);
 	const float FadeTime = FMath::Max(0.1f, BlendDuration);
 
-	if (AmbienceAudioComponent && AmbienceAudioComponent->IsPlaying())
+	// Called from BeginPlay, this can run before the level's ambience is spawned, while these still point at the
+	// previous level's components; leave those alone. UpdateLevelAmbience starts the new ones at this stage.
+	const UWorld* World = GetWorld();
+	auto IsInCurrentWorld = [World](const UAudioComponent* Component)
+	{
+		return IsValid(Component) && Component->GetWorld() == World;
+	};
+
+	if (IsInCurrentWorld(AmbienceAudioComponent) && AmbienceAudioComponent->IsPlaying())
 	{
 		AmbienceAudioComponent->AdjustVolume(FadeTime, DayVolume);
 	}
 
-	if (SecondaryAmbienceComponent)
+	if (IsInCurrentWorld(SecondaryAmbienceComponent))
 	{
 		if (!SecondaryAmbienceComponent->IsPlaying())
 		{
@@ -810,15 +847,31 @@ void UGameSettingsSubsystem::UpdateSunAmbienceByStage(int32 Stage, int32 MaxStag
 	}
 }
 
+bool UGameSettingsSubsystem::AreBirdChirpsActive() const
+{
+	switch (BirdChirpMode)
+	{
+	case EBirdChirpMode::SunStage:
+		return CurrentSunStage < TotalSunStages;
+	case EBirdChirpMode::Spring:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void UGameSettingsSubsystem::ScheduleNextBirdChirp()
 {
 	UWorld* World = GetWorld();
-	if (!World || !World->IsGameWorld() || CurrentSunStage >= TotalSunStages)
+	if (!World || !World->IsGameWorld() || !AreBirdChirpsActive())
 	{
 		return;
 	}
 
-	const float StageRatio = static_cast<float>(CurrentSunStage) / static_cast<float>(FMath::Max(1, TotalSunStages));
+	// Sun chirps space out as the sun sets; spring chirps keep the busiest spacing.
+	const float StageRatio = BirdChirpMode == EBirdChirpMode::SunStage
+		? static_cast<float>(CurrentSunStage) / static_cast<float>(FMath::Max(1, TotalSunStages))
+		: 0.0f;
 	const float BaseMin = FMath::Lerp(3.5f, 7.5f, StageRatio);
 	const float BaseMax = FMath::Lerp(7.0f, 13.5f, StageRatio);
 	const float NextDelay = FMath::RandRange(BaseMin, BaseMax);
@@ -835,7 +888,7 @@ void UGameSettingsSubsystem::ScheduleNextBirdChirp()
 void UGameSettingsSubsystem::PlayRandomBirdChirp()
 {
 	UWorld* World = GetWorld();
-	if (!World || !World->IsGameWorld() || CurrentSunStage >= TotalSunStages)
+	if (!World || !World->IsGameWorld() || !AreBirdChirpsActive())
 	{
 		return;
 	}
@@ -879,6 +932,31 @@ void UGameSettingsSubsystem::PlayRandomBirdChirp()
 	}
 
 	ScheduleNextBirdChirp();
+}
+
+void UGameSettingsSubsystem::HandleStoryFlagChanged(FName Flag, bool bNewValue)
+{
+	if (Flag != SnowSpringFlag)
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld() || !World->GetMapName().Contains(TEXT("Snow")))
+	{
+		return;
+	}
+
+	if (bNewValue && BirdChirpMode != EBirdChirpMode::Spring)
+	{
+		BirdChirpMode = EBirdChirpMode::Spring;
+		ScheduleNextBirdChirp();
+	}
+	else if (!bNewValue && BirdChirpMode == EBirdChirpMode::Spring)
+	{
+		BirdChirpMode = EBirdChirpMode::Off;
+		World->GetTimerManager().ClearTimer(BirdChirpTimerHandle);
+	}
 }
 
 void UGameSettingsSubsystem::PlayWorldSoundAtLocation(const UObject* WorldContextObject, USoundBase* Sound, const FVector& Location, float VolumeMultiplier, float PitchMultiplier, float MaxDistance)

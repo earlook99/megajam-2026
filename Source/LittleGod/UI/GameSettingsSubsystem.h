@@ -9,6 +9,16 @@
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnAudioVolumeChangedSignature, float, NewBGMVolume, float, NewSFXVolume);
 
+/** Which level's random bird chirps are playing. */
+enum class EBirdChirpMode : uint8
+{
+	Off,
+	/** Sun chapter: chirps thin out as the sun sets and stop once it has set. */
+	SunStage,
+	/** Snow chapter: chirps once spring has come. */
+	Spring,
+};
+
 /**
  * GameInstance subsystem managing user audio settings (BGM / SFX volumes)
  * with persistence in GameUserSettings.ini and SoundMix runtime application.
@@ -90,7 +100,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
 	bool IsPlayingRecoveryBGM() const { return bIsPlayingRecoveryBGM; }
 
-	/** Called when a level has started play to apply audio settings and start level BGM/ambience. */
+	/**
+	 * Called when a level has started play to apply audio settings and start level BGM/ambience.
+	 * Call it from BeginPlay, not world initialization: a PIE world gets its audio device only after it initializes,
+	 * and a sound started before that stays silent while still reporting itself as playing.
+	 */
 	void NotifyLevelStarted(UWorld* World);
 
 	/** Returns the currently playing or requested BGM asset. */
@@ -141,7 +155,6 @@ public:
 
 private:
 	void ApplyClassVolume(class USoundMix* SoundMix, class USoundClass* SoundClass, float Volume);
-	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
 
 	UFUNCTION()
 	void HandleDialogueStarted();
@@ -163,8 +176,23 @@ private:
 	int32 CurrentSunStage = 0;
 	int32 TotalSunStages = 3;
 
+	/** World the sun stage was last reported for. AStoryLightStages can report it before the level's ambience starts. */
+	TWeakObjectPtr<UWorld> SunStageWorld;
+
+	/** Day and cricket fade levels for the current sun stage. */
+	void GetSunAmbienceLevels(float& OutDayLevel, float& OutCricketLevel) const;
+
+	EBirdChirpMode BirdChirpMode = EBirdChirpMode::Off;
+
+	bool AreBirdChirpsActive() const;
 	void ScheduleNextBirdChirp();
 	void PlayRandomBirdChirp();
+
+	/** Starts the Snow chapter's spring chirps when the spring flag is set during play. */
+	UFUNCTION()
+	void HandleStoryFlagChanged(FName Flag, bool bNewValue);
+
+	TWeakObjectPtr<class UStoryStateSubsystem> BoundStoryState;
 
 	bool bDialogueDuckingActive = false;
 
@@ -192,7 +220,5 @@ private:
 	TObjectPtr<USoundBase> PendingLevelBGM = nullptr;
 
 	TWeakObjectPtr<class UDialogueSubsystem> BoundDialogueSubsystem;
-
-	FDelegateHandle PostWorldInitHandle;
 };
 
