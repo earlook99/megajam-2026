@@ -415,8 +415,10 @@ void UDialogueStarterComponent::CheckBubbleDistanceAndOcclusion()
 	}
 
 	// A screen-space bubble keeps drawing when its NPC is hidden, so hide it with the NPC; this check brings it back.
+	// It is gameplay HUD, so it also hides while a story sequence plays.
 	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
-	if (OwnerPawn && OwnerPawn->IsHidden())
+	const UStorySequenceSubsystem* Sequences = GetWorld() ? GetWorld()->GetSubsystem<UStorySequenceSubsystem>() : nullptr;
+	if ((OwnerPawn && OwnerPawn->IsHidden()) || (Sequences && Sequences->IsSequenceActive()))
 	{
 		if (BubbleWidgetComponent->IsVisible())
 		{

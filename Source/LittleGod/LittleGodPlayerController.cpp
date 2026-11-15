@@ -15,6 +15,9 @@
 #include "UI/FadeSubsystem.h"
 #include "UI/GameSettingsSubsystem.h"
 #include "UI/UISettings.h"
+#include "UI/ObjectiveSubsystem.h"
+#include "UI/ObjectiveWidget.h"
+#include "Story/StorySequenceSubsystem.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
 namespace
@@ -108,6 +111,48 @@ void ALittleGodPlayerController::BeginPlay()
 		}
 
 	}
+}
+
+void ALittleGodPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+
+	UpdateStoryHUDVisibility();
+}
+
+void ALittleGodPlayerController::UpdateStoryHUDVisibility()
+{
+	const UStorySequenceSubsystem* Sequences = GetWorld() ? GetWorld()->GetSubsystem<UStorySequenceSubsystem>() : nullptr;
+	if (Sequences && Sequences->IsSequenceActive())
+	{
+		// Checked every frame so a panel created during the sequence (e.g. a first objective) is hidden too.
+		HideForStory(SuspicionBarWidget);
+		if (const UObjectiveSubsystem* Objectives = GetWorld()->GetSubsystem<UObjectiveSubsystem>())
+		{
+			HideForStory(Objectives->GetObjectiveWidget());
+		}
+		return;
+	}
+
+	for (const TPair<TWeakObjectPtr<UUserWidget>, ESlateVisibility>& Hidden : StoryHiddenWidgets)
+	{
+		if (UUserWidget* Widget = Hidden.Key.Get())
+		{
+			Widget->SetVisibility(Hidden.Value);
+		}
+	}
+	StoryHiddenWidgets.Reset();
+}
+
+void ALittleGodPlayerController::HideForStory(UUserWidget* Widget)
+{
+	if (!Widget || StoryHiddenWidgets.Contains(Widget))
+	{
+		return;
+	}
+
+	StoryHiddenWidgets.Add(Widget, Widget->GetVisibility());
+	Widget->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void ALittleGodPlayerController::SetupInputComponent()

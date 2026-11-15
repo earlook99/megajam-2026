@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Components/SlateWrapperTypes.h"
 #include "LittleGodPlayerController.generated.h"
 
 class UInputMappingContext;
@@ -84,6 +85,9 @@ protected:
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
 
+	/** Hides the gameplay HUD while a story sequence plays */
+	virtual void PlayerTick(float DeltaTime) override;
+
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;
 
@@ -93,6 +97,13 @@ protected:
 private:
 	UFUNCTION()
 	void HandlePauseResumeRequested();
+
+	/** Collapses the suspicion bar and objective panel while a story sequence plays, and restores them after. */
+	void UpdateStoryHUDVisibility();
+	void HideForStory(UUserWidget* Widget);
+
+	/** HUD widgets collapsed for the current story sequence, with the visibility to restore. */
+	TMap<TWeakObjectPtr<UUserWidget>, ESlateVisibility> StoryHiddenWidgets;
 
 	TSubclassOf<UUserWidget> ResolveMenuWidgetClass(
 		TSubclassOf<UUserWidget> OverrideClass,

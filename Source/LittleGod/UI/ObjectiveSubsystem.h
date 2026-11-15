@@ -54,6 +54,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Objective")
 	void CheckClueCompletion();
 
+	/** The on-screen objective panel, or null before an objective is shown. */
+	UObjectiveWidget* GetObjectiveWidget() const { return ActiveObjectiveWidget.Get(); }
+
 	UPROPERTY(BlueprintAssignable, Category = "Objective")
 	FOnObjectiveDiscoveredSignature OnObjectiveDiscovered;
 

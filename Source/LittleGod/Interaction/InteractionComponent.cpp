@@ -8,6 +8,7 @@
 #include "Suspicion/SuspicionSubsystem.h"
 #include "UI/InstructionSubsystem.h"
 #include "Snow/SnowmanBuildSpot.h"
+#include "Story/StorySequenceSubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -255,7 +256,9 @@ void UInteractionComponent::UpdateCarriedWallCollision(float DeltaTime)
 
 void UInteractionComponent::UpdateNearbyInteractables()
 {
-	if (IsRollingObject())
+	// No prompts while rolling, or while a story sequence (cutscene or slides) plays; the next scan after it brings them back.
+	const UStorySequenceSubsystem* Sequences = GetWorld() ? GetWorld()->GetSubsystem<UStorySequenceSubsystem>() : nullptr;
+	if (IsRollingObject() || (Sequences && Sequences->IsSequenceActive()))
 	{
 		for (const TWeakObjectPtr<UInteractableComponent>& Target : ActivePromptTargets)
 		{
