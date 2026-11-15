@@ -4,6 +4,7 @@
 #include "Chapter/ChapterSubsystem.h"
 #include "Story/StoryFlagComponent.h"
 #include "Story/StorySequenceSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "LittleGod.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -73,6 +74,8 @@ void AChapterClearWatcher::ForceClear()
 	bCleared = true;
 	UE_LOG(LogLittleGod, Log, TEXT("%s: chapter cleared."), *GetName());
 
+	PlayRecoverySound();
+
 	OnChapterCleared.Broadcast();
 
 	if (UStorySequenceSubsystem* Sequences = GetWorld()->GetSubsystem<UStorySequenceSubsystem>())
@@ -126,5 +129,38 @@ void AChapterClearWatcher::ShowClearWidget()
 	if (UUserWidget* Widget = PlayerController ? CreateWidget<UUserWidget>(PlayerController, WidgetClassToUse) : nullptr)
 	{
 		Widget->AddToViewport();
+	}
+}
+
+void AChapterClearWatcher::PlayRecoverySound()
+{
+	const UGameInstance* GameInstance = GetGameInstance();
+	UGameSettingsSubsystem* Settings = GameInstance ? GameInstance->GetSubsystem<UGameSettingsSubsystem>() : nullptr;
+	if (!Settings)
+	{
+		return;
+	}
+
+	USoundBase* SoundToPlay = RecoverySound;
+	if (!SoundToPlay)
+	{
+		const FString MapName = GetWorld() ? GetWorld()->GetMapName() : FString();
+		if (MapName.Contains(TEXT("Sun")))
+		{
+			SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_SunRecovery.BGM_SunRecovery"));
+		}
+		else if (MapName.Contains(TEXT("Snow")))
+		{
+			SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_SnowRecovery.BGM_SnowRecovery"));
+		}
+		else if (MapName.Contains(TEXT("Wind")))
+		{
+			SoundToPlay = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_WindRecovery.BGM_WindRecovery"));
+		}
+	}
+
+	if (SoundToPlay)
+	{
+		Settings->PlayRecoveryBGM(SoundToPlay);
 	}
 }

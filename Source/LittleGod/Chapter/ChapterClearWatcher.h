@@ -52,7 +52,12 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chapter", meta = (ClampMin = "0.0"))
 	float TransitionDelay = 2.5f;
 
+	/** Optional chapter recovery sound played when the chapter clears. If null, automatically resolves by level name. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chapter|Audio")
+	TObjectPtr<USoundBase> RecoverySound;
+
 private:
+	void PlayRecoverySound();
 	UFUNCTION()
 	void HandleStateChanged(bool bActive, bool bInstant);
 

@@ -4,6 +4,7 @@
 #include "StorySlideWidget.h"
 #include "DialogueSubsystem.h"
 #include "Chapter/ChapterSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "LittleGod.h"
 #include "Components/InputComponent.h"
@@ -356,6 +357,24 @@ void UStorySequenceSubsystem::StartSlides(AStorySequenceActor* Actor)
 
 	Widget->AddToPlayerScreen(CaptionZOrder);
 	PushSkipInput(PC);
+
+	USoundBase* SlideBGM = Actor->BackgroundMusic;
+	if (!SlideBGM && (Actor->PlayedFlag == FName("Story_EpiloguePlayed") || Actor->GetName().Contains(TEXT("Epilogue"))))
+	{
+		SlideBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_Epilogue.BGM_Epilogue"));
+	}
+
+	if (SlideBGM)
+	{
+		UWorld* World = GetWorld();
+		if (UGameInstance* GI = World ? World->GetGameInstance() : nullptr)
+		{
+			if (UGameSettingsSubsystem* Settings = GI->GetSubsystem<UGameSettingsSubsystem>())
+			{
+				Settings->PlayBGM(SlideBGM, 1.5f);
+			}
+		}
+	}
 
 	Actor->NotifySequenceStarted();
 	Widget->Play(Actor->Slides, Actor->EndMode == EStorySequenceEndMode::HoldLastFrame);

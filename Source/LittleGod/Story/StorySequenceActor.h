@@ -108,6 +108,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Slides")
 	TArray<FStorySlide> Slides;
 
+	/** Optional background music played while this sequence or slide show runs. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Story Sequence|Audio")
+	TObjectPtr<USoundBase> BackgroundMusic;
+
 	UPROPERTY(BlueprintAssignable, Category = "Story Sequence")
 	FOnStorySequenceActorEvent OnSequenceStarted;
 

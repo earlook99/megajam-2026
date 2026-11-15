@@ -59,9 +59,13 @@ void UGameSettingsSubsystem::Deinitialize()
 
 	if (ActiveBGMComponent)
 	{
+		ActiveBGMComponent->OnAudioFinished.RemoveDynamic(this, &UGameSettingsSubsystem::HandleRecoveryBGMFinished);
 		ActiveBGMComponent->Stop();
 		ActiveBGMComponent = nullptr;
 	}
+
+	bIsPlayingRecoveryBGM = false;
+	PendingLevelBGM = nullptr;
 
 	Super::Deinitialize();
 }
@@ -193,10 +197,16 @@ void UGameSettingsSubsystem::PlayBGM(USoundBase* InSound, float FadeInDuration)
 		return;
 	}
 
-	if (ActiveBGMComponent && ActiveBGMComponent->IsPlaying())
+	if (ActiveBGMComponent)
 	{
-		ActiveBGMComponent->FadeOut(FMath::Max(0.1f, FadeInDuration), 0.0f);
+		ActiveBGMComponent->OnAudioFinished.RemoveDynamic(this, &UGameSettingsSubsystem::HandleRecoveryBGMFinished);
+		if (ActiveBGMComponent->IsPlaying())
+		{
+			ActiveBGMComponent->FadeOut(FMath::Max(0.1f, FadeInDuration), 0.0f);
+		}
 	}
+
+	bIsPlayingRecoveryBGM = false;
 
 	const UUISettings* UISettings = GetDefault<UUISettings>();
 	USoundClass* BGMClass = UISettings ? UISettings->BGMSoundClass.LoadSynchronous() : nullptr;
@@ -240,6 +250,7 @@ void UGameSettingsSubsystem::StopBGM(float FadeOutDuration)
 {
 	if (ActiveBGMComponent)
 	{
+		ActiveBGMComponent->OnAudioFinished.RemoveDynamic(this, &UGameSettingsSubsystem::HandleRecoveryBGMFinished);
 		if (FadeOutDuration > 0.0f && ActiveBGMComponent->IsPlaying())
 		{
 			ActiveBGMComponent->FadeOut(FadeOutDuration, 0.0f);
@@ -250,7 +261,82 @@ void UGameSettingsSubsystem::StopBGM(float FadeOutDuration)
 		}
 	}
 
+	bIsPlayingRecoveryBGM = false;
+	PendingLevelBGM = nullptr;
 	CurrentBGMSound = nullptr;
+}
+
+void UGameSettingsSubsystem::PlayRecoveryBGM(USoundBase* InRecoverySound)
+{
+	if (!InRecoverySound)
+	{
+		return;
+	}
+
+	if (CurrentBGMSound == InRecoverySound && IsBGMPlaying())
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld())
+	{
+		CurrentBGMSound = InRecoverySound;
+		return;
+	}
+
+	if (ActiveBGMComponent)
+	{
+		ActiveBGMComponent->OnAudioFinished.RemoveDynamic(this, &UGameSettingsSubsystem::HandleRecoveryBGMFinished);
+		if (ActiveBGMComponent->IsPlaying())
+		{
+			ActiveBGMComponent->FadeOut(1.5f, 0.0f);
+		}
+	}
+
+	const UUISettings* UISettings = GetDefault<UUISettings>();
+	USoundClass* BGMClass = UISettings ? UISettings->BGMSoundClass.LoadSynchronous() : nullptr;
+	if (!BGMClass)
+	{
+		BGMClass = LoadObject<USoundClass>(nullptr, DefaultBGMSoundClassPath);
+	}
+
+	bIsPlayingRecoveryBGM = true;
+
+	ActiveBGMComponent = UGameplayStatics::SpawnSound2D(
+		World,
+		InRecoverySound,
+		1.0f,
+		1.0f,
+		0.0f,
+		nullptr,
+		true,
+		false
+	);
+
+	if (ActiveBGMComponent)
+	{
+		if (BGMClass)
+		{
+			ActiveBGMComponent->SoundClassOverride = BGMClass;
+		}
+
+		ActiveBGMComponent->OnAudioFinished.AddDynamic(this, &UGameSettingsSubsystem::HandleRecoveryBGMFinished);
+		ActiveBGMComponent->Play();
+	}
+
+	CurrentBGMSound = InRecoverySound;
+}
+
+void UGameSettingsSubsystem::HandleRecoveryBGMFinished()
+{
+	bIsPlayingRecoveryBGM = false;
+	if (PendingLevelBGM)
+	{
+		USoundBase* NextBGM = PendingLevelBGM;
+		PendingLevelBGM = nullptr;
+		PlayBGM(NextBGM, 2.0f);
+	}
 }
 
 bool UGameSettingsSubsystem::IsBGMPlaying() const
@@ -335,6 +421,57 @@ USoundMix* UGameSettingsSubsystem::ResolveDialogueSoundMix() const
 	return DuckingMix;
 }
 
+void UGameSettingsSubsystem::UpdateLevelBGM(UWorld* World)
+{
+	if (!World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	if (bIsPlayingRecoveryBGM && (!ActiveBGMComponent || !ActiveBGMComponent->IsPlaying()))
+	{
+		bIsPlayingRecoveryBGM = false;
+	}
+
+	const FString MapName = World->GetMapName();
+	USoundBase* DesiredBGM = nullptr;
+
+	if (MapName.Contains(TEXT("MainMenu")))
+	{
+		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_MainMenu.BGM_MainMenu"));
+	}
+	else if (MapName.Contains(TEXT("Sun")))
+	{
+		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_SunCalamity.BGM_SunCalamity"));
+	}
+	else if (MapName.Contains(TEXT("Snow")))
+	{
+		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_SnowCalamity.BGM_SnowCalamity"));
+	}
+	else if (MapName.Contains(TEXT("Wind")))
+	{
+		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_WindCalamity.BGM_WindCalamity"));
+	}
+	else if (MapName.Contains(TEXT("BabyGodRoom")) || MapName.Contains(TEXT("Room")))
+	{
+		DesiredBGM = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_BabyRoom.BGM_BabyRoom"));
+	}
+
+	if (!DesiredBGM)
+	{
+		return;
+	}
+
+	if (bIsPlayingRecoveryBGM)
+	{
+		PendingLevelBGM = DesiredBGM;
+		return;
+	}
+
+	PendingLevelBGM = nullptr;
+	PlayBGM(DesiredBGM, 1.5f);
+}
+
 void UGameSettingsSubsystem::HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
 {
 	if (World && World == GetWorld() && World->IsGameWorld())
@@ -342,14 +479,7 @@ void UGameSettingsSubsystem::HandlePostWorldInitialization(UWorld* World, const 
 		ApplyAudioSettings();
 		BindDialogueSubsystem(World);
 		UpdateLevelAmbience(World);
-
-		// Re-spawn BGM if a persistent track was requested and the component was destroyed with the prior world
-		if (CurrentBGMSound && (!ActiveBGMComponent || !ActiveBGMComponent->IsPlaying()))
-		{
-			USoundBase* SoundToResume = CurrentBGMSound;
-			CurrentBGMSound = nullptr;
-			PlayBGM(SoundToResume, 0.5f);
-		}
+		UpdateLevelBGM(World);
 	}
 }
 

@@ -43,7 +43,10 @@ void UFadeSubsystem::FadeOut(float Duration, bool bHoldWhenFinished)
 	{
 		if (UGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<UGameSettingsSubsystem>())
 		{
-			Settings->StopBGM(Duration);
+			if (!Settings->IsPlayingRecoveryBGM())
+			{
+				Settings->StopBGM(Duration);
+			}
 		}
 	}
 

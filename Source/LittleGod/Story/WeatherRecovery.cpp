@@ -4,6 +4,7 @@
 #include "Story/StoryFlagComponent.h"
 #include "Story/StoryStateSubsystem.h"
 #include "Suspicion/SuspicionSubsystem.h"
+#include "UI/GameSettingsSubsystem.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/MeshComponent.h"
@@ -106,6 +107,20 @@ void AWeatherRecovery::HandleStartStateChanged(bool bActive, bool bInstant)
 	}
 
 	UE_LOG(LogWeatherRecovery, Log, TEXT("%s: start condition met (%s)."), *GetName(), *StartFlag->StateCondition);
+	if (!bInstant)
+	{
+		if (const UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UGameSettingsSubsystem* Settings = GameInstance->GetSubsystem<UGameSettingsSubsystem>())
+			{
+				USoundBase* WindRecovery = LoadObject<USoundBase>(nullptr, TEXT("/Game/Game/Audio/BGM/BGM_WindRecovery.BGM_WindRecovery"));
+				if (WindRecovery)
+				{
+					Settings->PlayRecoveryBGM(WindRecovery);
+				}
+			}
+		}
+	}
 	Elapsed = -StartDelay;
 	SetActorTickEnabled(true);
 }

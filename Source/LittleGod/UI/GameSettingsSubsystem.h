@@ -81,6 +81,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
 	void StopBGM(float FadeOutDuration = 1.0f);
 
+	/** Plays a short chapter recovery track across transitions without interrupting it with subsequent level BGM until finished. */
+	UFUNCTION(BlueprintCallable, Category = "Settings|Audio")
+	void PlayRecoveryBGM(USoundBase* InRecoverySound);
+
+	/** Returns true if a chapter recovery track is currently playing. */
+	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
+	bool IsPlayingRecoveryBGM() const { return bIsPlayingRecoveryBGM; }
+
 	/** Returns the currently playing or requested BGM asset. */
 	UFUNCTION(BlueprintPure, Category = "Settings|Audio")
 	USoundBase* GetCurrentBGM() const { return CurrentBGMSound; }
@@ -169,6 +177,15 @@ private:
 	TObjectPtr<USoundBase> CurrentBGMSound = nullptr;
 
 	void UpdateLevelAmbience(UWorld* World);
+	void UpdateLevelBGM(UWorld* World);
+
+	UFUNCTION()
+	void HandleRecoveryBGMFinished();
+
+	bool bIsPlayingRecoveryBGM = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> PendingLevelBGM = nullptr;
 
 	TWeakObjectPtr<class UDialogueSubsystem> BoundDialogueSubsystem;
 
