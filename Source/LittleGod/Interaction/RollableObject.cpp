@@ -631,6 +631,55 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 	const float ExtraRadius = FMath::Max(0.0f, RollingRadius - ProbeRadius);
 	const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(ProbeRadius);
 
+	// Used with bBlockUnclimbableObstacles: does a low contact belong to something the object cannot climb?
+	auto IsUnclimbableObstacle = [&](const FVector& Contact, const FVector& IntoSurface, bool bContactIsSweepCentre) -> bool
+	{
+		// A face too steep to walk on recedes no further than it rises, so from the contact up to the probe height it is
+		// within this reach. A sweep that starts inside something reports its own centre as the contact, and the face can
+		// then be up to a radius away.
+		const float ProbeZ = CurrentBottomZ + MaxStepUpHeight + 1.0f;
+		const float Reach = FMath::Abs(ProbeZ - Contact.Z) + 8.0f + (bContactIsSweepCentre ? RollingRadius : 0.0f);
+		FHitResult FaceHit;
+		if (!World->LineTraceSingleByChannel(
+			FaceHit,
+			FVector(CurrentLocation.X, CurrentLocation.Y, ProbeZ),
+			FVector(Contact.X, Contact.Y, ProbeZ) + IntoSurface * Reach,
+			ECC_WorldStatic,
+			QueryParams) || FaceHit.ImpactNormal.Z >= WalkableFloorZ)
+		{
+			return false;
+		}
+
+		FVector OutOfFace = FaceHit.ImpactNormal.GetSafeNormal2D();
+		if (OutOfFace.IsNearlyZero())
+		{
+			OutOfFace = -IntoSurface;
+		}
+		const FVector Foot = FaceHit.ImpactPoint + OutOfFace * 2.0f;
+		FHitResult FootHit;
+		if (!World->LineTraceSingleByChannel(
+			FootHit,
+			Foot,
+			FVector(Foot.X, Foot.Y, CurrentBottomZ + 5.0f),
+			ECC_WorldStatic,
+			QueryParams) || FootHit.ImpactNormal.Z < WalkableFloorZ)
+		{
+			// The face rises from the object's own floor, or from ground it cannot stand on.
+			return true;
+		}
+		if (FootHit.ImpactPoint.Z >= Contact.Z - 3.0f)
+		{
+			// The contact was the lip of a tread in front of the face (a stair): the face is judged once the object is on it.
+			return false;
+		}
+
+		// Rising ground in front of the face: it is a wall if it still stands above step-up height measured from there.
+		const FVector UpperStart(Foot.X, Foot.Y, FootHit.ImpactPoint.Z + MaxStepUpHeight + 1.0f);
+		FHitResult UpperHit;
+		return World->LineTraceSingleByChannel(UpperHit, UpperStart, UpperStart - OutOfFace * 10.0f, ECC_WorldStatic, QueryParams)
+			&& UpperHit.ImpactNormal.Z < WalkableFloorZ;
+	};
+
 	// Helper lambda to verify whether a blocking hit is a true tall wall rather than a low floor edge/slope lip
 	auto IsTrueBlockingWall = [&](const FHitResult& Hit) -> bool
 	{
@@ -646,6 +695,10 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 			if (IntoSurface.IsNearlyZero())
 			{
 				IntoSurface = RollerForward;
+			}
+			if (bBlockUnclimbableObstacles)
+			{
+				return IsUnclimbableObstacle(Hit.ImpactPoint, IntoSurface, Hit.bStartPenetrating);
 			}
 			const FVector HighCheckPos = Hit.ImpactPoint + IntoSurface * 8.0f + FVector(0.0f, 0.0f, MaxStepUpHeight + 15.0f);
 			FHitResult HighWallHit;
@@ -756,6 +809,29 @@ void ARollableObject::UpdateRollingPosition(float DeltaTime)
 			if (!bAnyResolved)
 			{
 				break;
+			}
+		}
+
+		// The object ignores pawns while it is rolled, and the probe above runs at the roller's own height, so it passes
+		// over a kerb that stops the object lower down. Keep the roller from walking into the stopped object.
+		if (bBlockUnclimbableObstacles)
+		{
+			const FVector CurRollerLoc = RollerChar->GetActorLocation();
+			FVector AwayFromObject(CurRollerLoc.X - CurrentLocation.X, CurRollerLoc.Y - CurrentLocation.Y, 0.0f);
+			const float Gap = AwayFromObject.Size2D();
+			const float MinGap = CapsuleRadius + RollingRadius;
+			if (Gap < MinGap)
+			{
+				AwayFromObject = Gap > KINDA_SMALL_NUMBER ? AwayFromObject / Gap : -RollerForward;
+
+				FHitResult MoveHit;
+				MoveComp->SafeMoveUpdatedComponent(AwayFromObject * (MinGap - Gap), RollerChar->GetActorQuat(), true, MoveHit);
+
+				const float VelIntoObject = FVector::DotProduct(MoveComp->Velocity, -AwayFromObject);
+				if (VelIntoObject > 0.0f)
+				{
+					MoveComp->Velocity += AwayFromObject * VelIntoObject;
+				}
 			}
 		}
 	}

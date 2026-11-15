@@ -96,6 +96,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "10.0"))
 	float MaxDropHeight = 40.0f;
 
+	/**
+	 * If true, an obstacle the object cannot climb while being rolled stops it like a wall: a kerb or solid fence taller
+	 * than MaxStepUpHeight, or a bank too steep to walk on. The roller is also kept from walking into the stopped object.
+	 * If false, a low contact is only a wall when a face too steep to walk on is found 8 cm behind it, MaxStepUpHeight + 15 cm
+	 * above it, so lower kerbs and receding banks are rolled into.
+	 * Judged with line probes, so an obstacle that is open at probe height (a rail fence) can be missed. Two shapes are
+	 * judged wrong: a low bump with a sloped face on rising ground stops the object, and a tread shallower than the object
+	 * in front of a wall is stepped onto.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement")
+	bool bBlockUnclimbableObstacles = false;
+
 	/** Downward gravity acceleration (cm/s^2) when the object falls after rolling ends over a ledge. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rolling|Movement", meta = (ClampMin = "100.0"))
 	float GravityAcceleration = 980.0f;
