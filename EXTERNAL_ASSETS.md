@@ -174,6 +174,18 @@ The team added footstep notifies to Mixamo `Walking` (Child, Adult) and `Running
 | `A_Push_Heavy_01_Loop` | Child, Adult | Child: pushing the snowball (alternative). Adult: holding the hull leak with both hands |
 | `A_Pull_Rope_2H_01_Loop` | Adult | Sail hand: pulling the rope (alternative) |
 
+### 2.7 Ultimate Animated Animal Pack (Quaternius)
+- **Author**: Quaternius ([Ultimate Animated Animal Pack](https://quaternius.com/packs/ultimateanimatedanimals.html))
+- **License**: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Downloaded From**: `ShibaInu.fbx` in the [poly.pizza copy](https://poly.pizza/m/y4wdQpg767) of the pack, listed there as Public Domain (CC0); the pack's own Google Drive download was over its quota
+- **Import Location**: `Content/Quaternius/AnimalPack/ShibaInu/`
+
+Unlike the clips above, this is a whole model imported as-is with its own skeleton, not retargeted: the Shiba Inu skeletal mesh, its materials, and its 12 clips. The FBX's duplicate `AnimalArmature|*` takes were left out.
+
+| Source Clip | In-Game Role |
+| :--- | :--- |
+| `Idle`, `Idle_2`, `Idle_2_HeadLow`, `Walk`, `Gallop`, `Gallop_Jump`, `Jump_ToIdle`, `Eating`, `Attack`, `Death`, `Idle_HitReact_Left`, `Idle_HitReact_Right` | Intended for the Sun chapter dog |
+
 ---
 
 ## 3. AI-Generated Music (Suno)
