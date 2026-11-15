@@ -78,12 +78,14 @@
 
 ## 2. Third-Party Animations
 
-All clips below are retargeted onto the team's villager meshes (`SK_VillagerChild`, `SK_VillagerAdult`) and stored under each source's folder, outside `Content/Game/`. Only the retargeted clips are in the project; the original source clips are not included.
+All clips below are retargeted onto the team's villager meshes (`SK_VillagerChild`, `SK_VillagerAdult`) or the snow god mesh (`SK_BabySnow`) and stored under each source's folder, outside `Content/Game/`. Only the retargeted clips are in the project; the original source clips are not included.
+
+The team added footstep notifies to Mixamo `Walking` (Child, Adult) and `Running` (Child) and to UAL1 `Sprint_Loop` (Child) and `Jog_Fwd_Loop` (Adult); the source motion is unchanged.
 
 ### 2.1 Children Animations (SoerGame)
 - **Source**: Fab, paid ([listing](https://www.fab.com/listings/4719fa13-929e-46b0-8dc9-5e6407d53fcd))
 - **License**: Fab Standard License
-- **Import Location**: `Content/ChildrenAnimations/Retargeted/Child/`
+- **Import Location**: `Content/ChildrenAnimations/Retargeted/Child/`, `Content/ChildrenAnimations/Retargeted/BabySnow/`
 
 | Source Clip | Retargeted To | In-Game Role |
 | :--- | :--- | :--- |
@@ -95,6 +97,7 @@ All clips below are retargeted onto the team's villager meshes (`SK_VillagerChil
 | `AS_Laughs2` | Child | Finding and pointing |
 | `AS_DrawingOnAsphalt` | Child | Drawing on the ground |
 | `AS_LittleGirl` | Child | Ending: standing and waiting |
+| `AS_PlayingInSabdbox2` | Snow god (`SK_BabySnow`) | Snow god kneeling on its cloud in the Snow chapter sky (the 2.4–17.3 s part, looped) |
 
 ### 2.2 Pirate Animations (SoerGame)
 - **Source**: Fab, paid ([listing](https://www.fab.com/listings/26f516a0-f151-44d2-9ebe-78d7121e55de))
@@ -172,15 +175,25 @@ All clips below are retargeted onto the team's villager meshes (`SK_VillagerChil
 
 ---
 
-## 3. Tools Used
+## 3. AI-Generated Music (Suno)
 
-- **Unreal Engine 5.8**: Core game engine and runtime.
-- **Blender 4.x / Auto-Rig Pro**: 3D character and prop modeling, skeletal rigging.
-- **Audacity / REAPER**: Audio trimming, normalisation, and format conversions.
+- **Tool**: [Suno](https://suno.com), Pro plan, model v6
+- **Generated**: 2026-11-15, downloaded as WAV; all tracks are instrumental, and the Remix, Cover and Extend features were not used
+- **Prompts and settings**: `SourceData/Audio/BGM/BGM_prompts.md` (tab, styles, exclude styles and settings for each track)
+- **Source Files**: `SourceData/Audio/BGM/` (unedited WAV files with the metadata Suno embedded)
+- **Import Location**: `Content/Game/Audio/BGM/`
+
+| Track | In-Game Role |
+| :--- | :--- |
+| `BGM_MainMenu` | Main menu |
+| `BGM_BabyRoom` | Baby gods' room |
+| `BGM_Epilogue` | Epilogue |
+| `BGM_SunCalamity`, `BGM_SnowCalamity`, `BGM_WindCalamity` | Each chapter while its calamity lasts |
+| `BGM_SunRecovery`, `BGM_SnowRecovery`, `BGM_WindRecovery` | Short track when each chapter's calamity is lifted |
 
 ---
 
-## 3. AI-Generated Assets (2026 Epic AI MegaJam)
+## 4. AI-Generated Sound Effects
 
 Custom game audio designed and synthesized via AI DSP (Digital Signal Processing) & procedural spectral audio algorithms:
 
@@ -198,3 +211,32 @@ Custom game audio designed and synthesized via AI DSP (Digital Signal Processing
 | `SFX_Snow_WinterWind` | Snow Chapter Ambience (Loop) | 6.0s seamless winter wind (slow LFO-modulated resonant bandpass sweeps at 200-600Hz, peaceful atmosphere) | Created & Imported |
 | `SFX_Wind_AmbStorm` | Wind Chapter Storm Ambience (Loop) | 6.0s seamless ocean storm (40-120Hz deep ocean surge + wave crest swells + ship rigging whistle at 920-1070Hz) | Created & Imported |
 | `SA_WorldDefault` | 3D World Sound Attenuation | Sphere 200cm inner radius, 1200cm falloff, 3D binaural spatialization listener override on player pawn | Created & Configured |
+
+---
+
+## 5. Unreal Engine Template Content
+
+- **Author**: Epic Games
+- **Source**: Unreal Engine 5.8 Third Person project template, included when the project was created
+- **License**: Unreal Engine EULA
+- **Location**: `Content/Characters/`, `Content/Input/`, `Content/LevelPrototyping/`, `Content/ThirdPerson/`, `Content/Variant_Combat/`, `Content/Variant_Platforming/`, `Content/Variant_SideScrolling/`
+
+---
+
+## 6. Tools Used
+
+- **Unreal Engine 5.8**: Core game engine and runtime.
+- **Blender 4.5.3 / Auto-Rig Pro 3.79**: Character and prop modeling, skeletal rigging and export to Unreal.
+- **Claude Code**: AI coding agent for C++ gameplay code, editor changes through MCP, and animation retargeting scripts.
+- **Unreal MCP (Model Context Protocol)**: Lets the AI agent inspect and edit the open Unreal Editor (`.mcp.json`).
+- **Suno (Pro, v6)**: Background music (see section 3).
+- **Python**: Scripts that generate source meshes, such as `SourceData/Wind/gen_wind_sea_grid.py`.
+
+---
+
+## 7. To Be Confirmed
+
+- **Audacity / REAPER**: Listed as audio editing tools in an earlier version of this record, but no commit or document confirms they were used.
+- **Tool behind section 4**: The commits that added these sound effects do not name the tool or service that generated them.
+- **Other AI tools**: `AGENTS.md` holds rules for AI agents in general; whether agents other than Claude Code were used is not recorded.
+- **Suno license terms**: The terms that apply to tracks generated on the Pro plan have not been checked.
