@@ -18,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogLureFollower, Log, All);
 namespace
 {
 	/** Following re-issues its move only once the carrier is this much farther than FollowDistance, so it does not stutter at the edge. */
-	constexpr float FollowRepathHysteresis = 50.f;
+	constexpr float LureFollowRepathHysteresis = 50.f;
 }
 
 ULureFollowerComponent::ULureFollowerComponent()
@@ -263,7 +263,7 @@ void ULureFollowerComponent::Scan()
 		else if (!MoveId.IsValid())
 		{
 			const AActor* Carrier = GetCarrier(Lure);
-			if (Carrier && FVector::Dist2D(GetOwner()->GetActorLocation(), Carrier->GetActorLocation()) > FollowDistance + FollowRepathHysteresis)
+			if (Carrier && FVector::Dist2D(GetOwner()->GetActorLocation(), Carrier->GetActorLocation()) > FollowDistance + LureFollowRepathHysteresis)
 			{
 				IssueFollowMove(Lure);
 			}

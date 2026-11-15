@@ -8,7 +8,9 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/Engine.h"
+#include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 #include "Story/DialogueStarterComponent.h"
 #include "UI/GameSettingsSubsystem.h"
 #include "UI/LittleGodUIStyle.h"
@@ -207,6 +209,14 @@ void UInteractableComponent::TriggerInteract(AActor* Interactor)
 bool UInteractableComponent::CanInteract(AActor* Interactor) const
 {
 	if (!bIsInteractable)
+	{
+		return false;
+	}
+
+	// A hidden NPC (hidden by a story flag, a sequence or anything else) is not there to talk to. Only pawns: some props are
+	// hidden on purpose and still interactable.
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (OwnerPawn && OwnerPawn->IsHidden())
 	{
 		return false;
 	}

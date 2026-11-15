@@ -414,6 +414,17 @@ void UDialogueStarterComponent::CheckBubbleDistanceAndOcclusion()
 		return;
 	}
 
+	// A screen-space bubble keeps drawing when its NPC is hidden, so hide it with the NPC; this check brings it back.
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	if (OwnerPawn && OwnerPawn->IsHidden())
+	{
+		if (BubbleWidgetComponent->IsVisible())
+		{
+			BubbleWidgetComponent->SetVisibility(false);
+		}
+		return;
+	}
+
 	// While actively in dialogue with this NPC, keep the bubble visible until conversation ends
 	if (bTalking)
 	{
