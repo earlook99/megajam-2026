@@ -224,6 +224,17 @@ void ARollableObject::UpdateStoryFreezeState()
 	}
 }
 
+void ARollableObject::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// Captured here, not in BeginPlay: a CarrySlot restoring its item in its own BeginPlay can place this rollable before our BeginPlay runs.
+	if (MeshComponent)
+	{
+		InitialMeshRelativeRotation = MeshComponent->GetRelativeRotation();
+	}
+}
+
 void ARollableObject::BeginPlay()
 {
 	Super::BeginPlay();
@@ -1509,6 +1520,12 @@ void ARollableObject::NotifyPlacedInSlot(ACarrySlot* Slot, AActor* Placer)
 		CollisionComponent->AttachToComponent(SceneRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		CollisionComponent->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 		CollisionComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+
+	// Rolling spins the mesh and SetSimulatePhysicsState keeps that spin when physics stops; undo it so the slot's facing applies.
+	if (MeshComponent)
+	{
+		MeshComponent->SetRelativeRotation(InitialMeshRelativeRotation);
 	}
 
 	if (InteractableComponent)

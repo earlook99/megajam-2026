@@ -286,6 +286,10 @@ protected:
 	/** Previous actor location used to calculate delta movement for rolling rotation. */
 	FVector LastLocation = FVector::ZeroVector;
 
+	/** Mesh rotation relative to the collision sphere as authored, before any rolling; restored when placed in a slot so faced meshes (snowman) look forward. */
+	FRotator InitialMeshRelativeRotation = FRotator::ZeroRotator;
+
+	virtual void PostInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
