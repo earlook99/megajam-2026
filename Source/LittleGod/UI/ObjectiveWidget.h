@@ -9,6 +9,7 @@
 class UTextBlock;
 class UBorder;
 class SBorder;
+class SHorizontalBox;
 class STextBlock;
 
 /**
@@ -54,8 +55,13 @@ private:
 	int32 CurrentProgress = 0;
 	int32 TotalProgress = 0;
 
+	void RefreshPips();
+
 	TSharedPtr<STextBlock> SlateTitleText;
 	TSharedPtr<STextBlock> SlateDescriptionText;
-	TSharedPtr<STextBlock> SlateProgressText;
+	/** One pip per progress flag; flags complete in any order, so this shows a count, not a step. */
+	TSharedPtr<SHorizontalBox> SlatePipBox;
+	int32 ShownPipTotal = -1;
+	int32 ShownPipCurrent = -1;
 };
 

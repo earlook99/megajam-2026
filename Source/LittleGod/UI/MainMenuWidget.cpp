@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/MainMenuWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "UI/GameSettingsSubsystem.h"
 #include "Components/Button.h"
+#include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Styling/CoreStyle.h"
@@ -17,89 +19,64 @@
 
 TSharedRef<SWidget> UNewGameConfirmWidget::RebuildWidget()
 {
+	using namespace LittleGodUI;
+
+	// The card sizes to its text, so the message only breaks at its own line break.
 	return SNew(SOverlay)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
 			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-			.BorderBackgroundColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f))
+			.BorderImage(DimBrush())
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			[
-				SNew(SBox)
-				.WidthOverride(560.0f)
+				SNew(SBorder)
+				.BorderImage(PanelBrush())
+				.Padding(FMargin(44.0f, 32.0f))
 				[
-					SNew(SBorder)
-					.BorderImage(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
-					.BorderBackgroundColor(FLinearColor(0.06f, 0.06f, 0.08f, 0.96f))
-					.Padding(FMargin(36.0f, 32.0f))
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					.Padding(0.0f, 0.0f, 0.0f, 14.0f)
 					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+						SNew(STextBlock)
+						.Text(NSLOCTEXT("MainMenu", "NewGameWarningTitle", "Start New Game?"))
+						.Font(Font(ETextSize::Head, EWeight::SemiBold))
+						.ColorAndOpacity(FSlateColor(Coral()))
+						.Justification(ETextJustify::Center)
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					.Padding(0.0f, 0.0f, 0.0f, 28.0f)
+					[
+						SNew(STextBlock)
+						.Text(NSLOCTEXT("MainMenu", "NewGameWarningMessage", "Saved progress already exists.\nStarting a new game will overwrite your current save data."))
+						.Font(Font(ETextSize::Body))
+						.ColorAndOpacity(FSlateColor(Ink()))
+						.Justification(ETextJustify::Center)
+						.LineHeightPercentage(1.15f)
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0.0f, 0.0f, 20.0f, 0.0f)
 						[
-							SNew(STextBlock)
-							.Text(NSLOCTEXT("MainMenu", "NewGameWarningTitle", "Start New Game?"))
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 24))
-							.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.85f, 0.35f, 1.0f)))
-							.Justification(ETextJustify::Center)
+							MakeButton(NSLOCTEXT("MainMenu", "NewGameConfirmButton", "Start New Game"),
+								FOnClicked::CreateUObject(this, &UNewGameConfirmWidget::HandleConfirmClicked), 170.0f)
 						]
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(0.0f, 0.0f, 0.0f, 28.0f)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
 						[
-							SNew(STextBlock)
-							.Text(NSLOCTEXT("MainMenu", "NewGameWarningMessage", "Saved progress already exists.\nStarting a new game will overwrite your current save data."))
-							.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
-							.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.92f, 0.92f, 1.0f)))
-							.Justification(ETextJustify::Center)
-							.AutoWrapText(true)
-						]
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.HAlign(HAlign_Center)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.Padding(0.0f, 0.0f, 20.0f, 0.0f)
-							[
-								SNew(SBox)
-								.WidthOverride(160.0f)
-								.HeightOverride(44.0f)
-								[
-									SNew(SButton)
-									.HAlign(HAlign_Center)
-									.VAlign(VAlign_Center)
-									.OnClicked(FOnClicked::CreateUObject(this, &UNewGameConfirmWidget::HandleConfirmClicked))
-									[
-										SNew(STextBlock)
-										.Text(NSLOCTEXT("MainMenu", "NewGameConfirmButton", "Start New Game"))
-										.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
-									]
-								]
-							]
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							[
-								SNew(SBox)
-								.WidthOverride(140.0f)
-								.HeightOverride(44.0f)
-								[
-									SNew(SButton)
-									.HAlign(HAlign_Center)
-									.VAlign(VAlign_Center)
-									.OnClicked(FOnClicked::CreateUObject(this, &UNewGameConfirmWidget::HandleCancelClicked))
-									[
-										SNew(STextBlock)
-										.Text(NSLOCTEXT("MainMenu", "NewGameCancelButton", "Cancel"))
-										.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
-									]
-								]
-							]
+							MakeButton(NSLOCTEXT("MainMenu", "NewGameCancelButton", "Cancel"),
+								FOnClicked::CreateUObject(this, &UNewGameConfirmWidget::HandleCancelClicked), 170.0f)
 						]
 					]
 				]
@@ -125,6 +102,20 @@ FReply UNewGameConfirmWidget::HandleCancelClicked()
 	return FReply::Handled();
 }
 
+void UMainMenuWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	using namespace LittleGodUI;
+	if (TitleText)
+	{
+		TitleText->SetFont(OutlinedFont(ETextSize::Display, EWeight::SemiBold, Line(), 3));
+		TitleText->SetColorAndOpacity(FSlateColor(TitleFill()));
+		TitleText->SetShadowColorAndOpacity(FLinearColor::Transparent);
+	}
+	StyleMenuButtons({ StartButton.Get(), ContinueButton.Get(), SettingsButton.Get(), QuitButton.Get() });
+}
+
 void UMainMenuWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -140,6 +131,8 @@ void UMainMenuWidget::NativeConstruct()
 			}
 		}
 	}
+
+	AddMenuHoverMarkers({ StartButton.Get(), ContinueButton.Get(), SettingsButton.Get(), QuitButton.Get() }, 240.0f);
 
 	if (StartButton)
 	{

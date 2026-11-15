@@ -4,6 +4,7 @@
 #include "LittleGod.h"
 #include "UI/UISettings.h"
 #include "UI/GameSettingsSubsystem.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DataTable.h"
 #include "Engine/GameInstance.h"
@@ -163,6 +164,7 @@ bool UDialogueSubsystem::StartDialogue(UDataTable* Table, FName StartRow)
 	{
 		if (UUserWidget* NewWidget = CreateWidget<UUserWidget>(PC, WidgetClass))
 		{
+			LittleGodUI::StyleDialogue(NewWidget);
 			NewWidget->AddToViewport();
 			// Construct runs inside AddToViewport; if it ended this dialogue, Cleanup could not see this widget yet,
 			// and a dialogue queued from OnDialogueEnded may already own Widget.
@@ -295,6 +297,7 @@ void UDialogueSubsystem::BroadcastLine(const FDialogueLineRow& Row, FName RowNam
 	CurrentView.Choices = ChoiceLabels;
 
 	SetCursorForChoices(!ChoiceLabels.IsEmpty());
+	LittleGodUI::SetDialogueSpeakerVisible(Widget.Get(), !Row.Speaker.IsEmptyOrWhitespace());
 
 	if (const UUISettings* UISettings = GetDefault<UUISettings>())
 	{

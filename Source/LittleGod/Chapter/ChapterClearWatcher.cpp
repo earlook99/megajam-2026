@@ -5,6 +5,7 @@
 #include "Story/StoryFlagComponent.h"
 #include "Story/StorySequenceSubsystem.h"
 #include "UI/GameSettingsSubsystem.h"
+#include "UI/LittleGodUIStyle.h"
 #include "LittleGod.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -128,6 +129,7 @@ void AChapterClearWatcher::ShowClearWidget()
 	APlayerController* PlayerController = UGameplayStatics::GetPlayerController(this, 0);
 	if (UUserWidget* Widget = PlayerController ? CreateWidget<UUserWidget>(PlayerController, WidgetClassToUse) : nullptr)
 	{
+		LittleGodUI::StyleChapterClear(Widget);
 		Widget->AddToViewport();
 	}
 }

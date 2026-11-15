@@ -8,6 +8,7 @@
 
 class UTextBlock;
 class UButton;
+class UTexture2D;
 class STextBlock;
 class SButton;
 
@@ -25,9 +26,9 @@ class LITTLEGOD_API UInstructionPopupWidget : public UUserWidget
 public:
 	UInstructionPopupWidget(const FObjectInitializer& ObjectInitializer);
 
-	/** Sets the content and identifier for this instruction popup. */
+	/** Sets the content and identifier for this instruction popup. Illustration is optional and shows between title and text. */
 	UFUNCTION(BlueprintCallable, Category = "UI|Instruction")
-	void SetupInstruction(FName InInstructionId, const FText& InTitle, const FText& InDescription, const FText& InConfirmText = FText());
+	void SetupInstruction(FName InInstructionId, const FText& InTitle, const FText& InDescription, const FText& InConfirmText = FText(), UTexture2D* InIllustration = nullptr);
 
 	/** Dismisses this popup, broadcasting OnDismissed. */
 	UFUNCTION(BlueprintCallable, Category = "UI|Instruction")
@@ -66,6 +67,11 @@ private:
 	FText TitleText;
 	FText DescriptionText;
 	FText ConfirmButtonLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> Illustration;
+
+	FSlateBrush IllustrationBrush;
 
 	// Slate pointers used if rendered via C++ Slate fallback
 	TSharedPtr<STextBlock> SlateTitleText;

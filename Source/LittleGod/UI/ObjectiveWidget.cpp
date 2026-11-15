@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/ObjectiveWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/TextBlock.h"
-#include "Styling/CoreStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -67,9 +68,35 @@ void UObjectiveWidget::RefreshText()
 	{
 		SlateDescriptionText->SetText(ObjectiveDescription);
 	}
-	if (SlateProgressText.IsValid())
+	RefreshPips();
+}
+
+void UObjectiveWidget::RefreshPips()
+{
+	if (!SlatePipBox.IsValid())
 	{
-		SlateProgressText->SetText(ProgressText);
+		return;
+	}
+	const int32 Total = FMath::Max(TotalProgress, 0);
+	const int32 Current = FMath::Clamp(CurrentProgress, 0, Total);
+	if (Total == ShownPipTotal && Current == ShownPipCurrent)
+	{
+		return;
+	}
+	ShownPipTotal = Total;
+	ShownPipCurrent = Current;
+
+	SlatePipBox->ClearChildren();
+	for (int32 Index = 0; Index < Total; ++Index)
+	{
+		SlatePipBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(Index > 0 ? 6.0f : 0.0f, 0.0f, 0.0f, 0.0f))
+			[
+				SNew(SImage)
+				.Image(LittleGodUI::PipBrush(Index < Current))
+			];
 	}
 }
 
@@ -80,10 +107,7 @@ TSharedRef<SWidget> UObjectiveWidget::RebuildWidget()
 		return Super::RebuildWidget();
 	}
 
-	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetBrush("WhiteBrush");
-	const FLinearColor CardBgColor = FLinearColor(0.08f, 0.07f, 0.06f, 0.82f);
-	const FLinearColor GoldColor = FLinearColor(1.0f, 0.82f, 0.35f, 1.0f);
-	const FLinearColor BodyTextColor = FLinearColor(0.95f, 0.93f, 0.88f, 1.0f);
+	using namespace LittleGodUI;
 
 	TSharedRef<SWidget> RootSlate =
 		SNew(SOverlay)
@@ -93,12 +117,11 @@ TSharedRef<SWidget> UObjectiveWidget::RebuildWidget()
 		.Padding(FMargin(0.0f, 32.0f, 40.0f, 0.0f))
 		[
 			SNew(SBox)
-			.WidthOverride(340.0f)
+			.WidthOverride(400.0f)
 			[
 				SNew(SBorder)
-				.BorderImage(WhiteBrush)
-				.BorderBackgroundColor(FSlateColor(CardBgColor))
-				.Padding(FMargin(16.0f, 12.0f))
+				.BorderImage(PanelBrush())
+				.Padding(FMargin(18.0f, 12.0f))
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
@@ -107,11 +130,12 @@ TSharedRef<SWidget> UObjectiveWidget::RebuildWidget()
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
+						.VAlign(VAlign_Center)
 						[
 							SAssignNew(SlateTitleText, STextBlock)
 							.Text(NSLOCTEXT("Objective", "Header", "OBJECTIVE"))
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
-							.ColorAndOpacity(FSlateColor(GoldColor))
+							.Font(Font(ETextSize::Label, EWeight::SemiBold))
+							.ColorAndOpacity(FSlateColor(Coral()))
 						]
 						+ SHorizontalBox::Slot()
 						.FillWidth(1.0f)
@@ -120,10 +144,9 @@ TSharedRef<SWidget> UObjectiveWidget::RebuildWidget()
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
+						.VAlign(VAlign_Center)
 						[
-							SAssignNew(SlateProgressText, STextBlock)
-							.Font(FCoreStyle::GetDefaultFontStyle("Bold", 13))
-							.ColorAndOpacity(FSlateColor(GoldColor))
+							SAssignNew(SlatePipBox, SHorizontalBox)
 						]
 					]
 					+ SVerticalBox::Slot()
@@ -132,14 +155,16 @@ TSharedRef<SWidget> UObjectiveWidget::RebuildWidget()
 					[
 						SAssignNew(SlateDescriptionText, STextBlock)
 						.Text(ObjectiveDescription)
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
-						.ColorAndOpacity(FSlateColor(BodyTextColor))
+						.Font(Font(ETextSize::Body))
+						.ColorAndOpacity(FSlateColor(Ink()))
 						.AutoWrapText(true)
 					]
 				]
 			]
 		];
 
+	ShownPipTotal = -1;
+	ShownPipCurrent = -1;
 	RefreshText();
 	return RootSlate;
 }

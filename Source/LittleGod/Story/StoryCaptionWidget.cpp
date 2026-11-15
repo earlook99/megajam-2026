@@ -1,4 +1,5 @@
 #include "Story/StoryCaptionWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SOverlay.h"
@@ -39,8 +40,10 @@ TSharedRef<SWidget> UStoryCaptionWidget::RebuildWidget()
 			// Otherwise the text block swallows clicks meant for a menu opened over it, even while faded out.
 			.Visibility(EVisibility::HitTestInvisible)
 			.Text(Caption)
-			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 30))
-			.ColorAndOpacity(FSlateColor(FLinearColor(0.96f, 0.93f, 0.85f, 1.0f)))
+			// Outline instead of a shadow: Slate text shadows cannot blur, and the caption sits over bright snow.
+			// The widget fades with SetRenderOpacity, which fades the outline as well.
+			.Font(LittleGodUI::OutlinedFont(LittleGodUI::ETextSize::Head, LittleGodUI::EWeight::Regular, LittleGodUI::CaptionOutline(), 3))
+			.ColorAndOpacity(FSlateColor(LittleGodUI::Caption()))
 			.Justification(ETextJustify::Center)
 			.AutoWrapText(true)
 			.WrapTextAt(1100.0f)

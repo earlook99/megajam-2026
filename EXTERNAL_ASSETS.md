@@ -224,7 +224,19 @@ Custom game audio designed and synthesized via AI DSP (Digital Signal Processing
 
 ---
 
-## 6. Tools Used
+## 6. Third-Party Fonts
+
+### 6.1 Fredoka
+
+- **Author**: The Fredoka Project Authors (Copyright 2016)
+- **Source**: [hafontia-zz/Fredoka-One](https://github.com/hafontia-zz/Fredoka-One), static `Fredoka-Regular.ttf` and `Fredoka-SemiBold.ttf` from `fonts/ttf/` (the same family is on Google Fonts)
+- **License**: SIL Open Font License 1.1
+- **Location**: `Content/Fredoka/`
+- **Use**: All in-game UI text
+
+---
+
+## 7. Tools Used
 
 - **Unreal Engine 5.8**: Core game engine and runtime.
 - **Blender 4.5.3 / Auto-Rig Pro 3.79**: Character and prop modeling, skeletal rigging and export to Unreal.
@@ -235,7 +247,7 @@ Custom game audio designed and synthesized via AI DSP (Digital Signal Processing
 
 ---
 
-## 7. To Be Confirmed
+## 8. To Be Confirmed
 
 - **Audacity / REAPER**: Listed as audio editing tools in an earlier version of this record, but no commit or document confirms they were used.
 - **Tool behind section 4**: The commits that added these sound effects do not name the tool or service that generated them.

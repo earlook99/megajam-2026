@@ -1,15 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/InstructionPopupWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
 #include "Input/Reply.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -21,11 +26,22 @@ UInstructionPopupWidget::UInstructionPopupWidget(const FObjectInitializer& Objec
 	ConfirmButtonLabel = NSLOCTEXT("InstructionPopup", "DefaultConfirm", "Got it  [E]");
 }
 
-void UInstructionPopupWidget::SetupInstruction(FName InInstructionId, const FText& InTitle, const FText& InDescription, const FText& InConfirmText)
+void UInstructionPopupWidget::SetupInstruction(FName InInstructionId, const FText& InTitle, const FText& InDescription, const FText& InConfirmText, UTexture2D* InIllustration)
 {
 	InstructionId = InInstructionId;
 	TitleText = InTitle;
 	DescriptionText = InDescription;
+	Illustration = InIllustration;
+	IllustrationBrush = FSlateBrush();
+	if (Illustration)
+	{
+		IllustrationBrush.SetResourceObject(Illustration);
+		IllustrationBrush.ImageSize = FVector2D(Illustration->GetSizeX(), Illustration->GetSizeY());
+	}
+	else
+	{
+		IllustrationBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
+	}
 	if (!InConfirmText.IsEmpty())
 	{
 		ConfirmButtonLabel = InConfirmText;
@@ -138,18 +154,22 @@ TSharedRef<SWidget> UInstructionPopupWidget::RebuildWidget()
 		return Super::RebuildWidget();
 	}
 
-	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetBrush("WhiteBrush");
+	using namespace LittleGodUI;
 
-	// Slate fallback: book/card styled overlay
+	// Illustrations sit in a fixed 16:9 box and scale to fit inside it.
+	constexpr float CardWidth = 720.0f;
+	constexpr float IllustrationWidth = 576.0f;
+	constexpr float IllustrationHeight = 324.0f;
+
+	// Slate fallback: paper card over a dimmed screen
 	TSharedRef<SWidget> RootSlate = SNew(SOverlay)
-		// 1. Semi-transparent dark background (click to dismiss)
+		// 1. Dimmed background (click to dismiss)
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
 			SNew(SBorder)
-			.BorderImage(WhiteBrush)
-			.BorderBackgroundColor(FLinearColor(0.01f, 0.01f, 0.02f, 0.75f))
+			.BorderImage(DimBrush())
 			.Padding(0)
 			.OnMouseButtonDown_Lambda([this](const FGeometry&, const FPointerEvent& MouseEvent)
 			{
@@ -161,72 +181,84 @@ TSharedRef<SWidget> UInstructionPopupWidget::RebuildWidget()
 				return FReply::Unhandled();
 			})
 		]
-		// 2. Card container
+		// 2. Card
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
-			.WidthOverride(580.0f)
-			.MinDesiredWidth(440.0f)
+			.WidthOverride(CardWidth)
 			[
 				SNew(SBorder)
-				.BorderImage(WhiteBrush)
-				.BorderBackgroundColor(FLinearColor(0.12f, 0.11f, 0.14f, 0.96f))
+				.BorderImage(PanelBrush())
 				.Padding(FMargin(32.0f, 28.0f, 32.0f, 26.0f))
 				[
 					SNew(SVerticalBox)
 					// Title
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+					.Padding(0.0f, 0.0f, 0.0f, 14.0f)
 					.HAlign(HAlign_Center)
 					[
 						SAssignNew(SlateTitleText, STextBlock)
 						.Text(TitleText)
-						.Font(FCoreStyle::GetDefaultFontStyle("Bold", 22))
-						.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.90f, 0.65f, 1.0f)))
-						.ShadowOffset(FVector2D(1.5f, 1.5f))
-						.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f))
+						.Font(Font(ETextSize::Head, EWeight::SemiBold))
+						.ColorAndOpacity(FSlateColor(Coral()))
 						.Justification(ETextJustify::Center)
+					]
+					// Illustration (only when one was given)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					.Padding(0.0f, 0.0f, 0.0f, 16.0f)
+					[
+						SNew(SBox)
+						.Visibility(Illustration ? EVisibility::Visible : EVisibility::Collapsed)
+						.WidthOverride(IllustrationWidth)
+						.HeightOverride(IllustrationHeight)
+						[
+							SNew(SOverlay)
+							+ SOverlay::Slot()
+							.Padding(4.0f)
+							[
+								SNew(SScaleBox)
+								.Stretch(EStretch::ScaleToFit)
+								[
+									SNew(SImage)
+									.Image(&IllustrationBrush)
+								]
+							]
+							+ SOverlay::Slot()
+							[
+								SNew(SImage)
+								.Image(ImageFrameBrush())
+							]
+						]
 					]
 					// Description / Body
 					+ SVerticalBox::Slot()
 					.AutoHeight()
-					.Padding(4.0f, 0.0f, 4.0f, 22.0f)
+					.Padding(0.0f, 0.0f, 0.0f, 22.0f)
 					[
 						SAssignNew(SlateDescriptionText, STextBlock)
 						.Text(DescriptionText)
-						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 16))
-						.ColorAndOpacity(FSlateColor(FLinearColor(0.92f, 0.92f, 0.94f, 1.0f)))
+						.Font(Font(ETextSize::Body))
+						.ColorAndOpacity(FSlateColor(Ink()))
+						// Left-aligned: popup texts include "- " lists, which look ragged when centered.
+						.Justification(ETextJustify::Left)
 						.AutoWrapText(true)
-						.LineHeightPercentage(1.4f)
+						.LineHeightPercentage(1.15f)
 					]
 					// Confirm Button
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.HAlign(HAlign_Center)
-					.Padding(0.0f, 8.0f, 0.0f, 0.0f)
 					[
-						SNew(SBox)
-						.WidthOverride(200.0f)
-						.HeightOverride(46.0f)
-						[
-							SNew(SButton)
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Center)
-							.OnClicked_Lambda([this]()
-							{
-								DismissPopup();
-								return FReply::Handled();
-							})
-							[
-								SAssignNew(SlateConfirmText, STextBlock)
-								.Text(ConfirmButtonLabel)
-								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
-								.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f)))
-							]
-						]
+						MakeButton(ConfirmButtonLabel, FOnClicked::CreateLambda([this]()
+						{
+							DismissPopup();
+							return FReply::Handled();
+						}), 200.0f, &SlateConfirmText)
 					]
 				]
 			]

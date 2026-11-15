@@ -49,7 +49,7 @@ void UInstructionSubsystem::ResetShownInstructions()
 	ShownInstructionIds.Empty();
 }
 
-bool UInstructionSubsystem::TryShowInstruction(FName InstructionId, const FText& Title, const FText& Description, const FText& ConfirmText)
+bool UInstructionSubsystem::TryShowInstruction(FName InstructionId, const FText& Title, const FText& Description, const FText& ConfirmText, UTexture2D* Illustration)
 {
 	if (InstructionId.IsNone() || HasShownInstruction(InstructionId))
 	{
@@ -86,7 +86,7 @@ bool UInstructionSubsystem::TryShowInstruction(FName InstructionId, const FText&
 		return false;
 	}
 
-	ActivePopupWidget->SetupInstruction(InstructionId, Title, Description, ConfirmText);
+	ActivePopupWidget->SetupInstruction(InstructionId, Title, Description, ConfirmText, Illustration);
 	ActivePopupWidget->OnDismissed.AddUniqueDynamic(this, &UInstructionSubsystem::HandlePopupDismissed);
 
 	// Display on top of gameplay and HUD

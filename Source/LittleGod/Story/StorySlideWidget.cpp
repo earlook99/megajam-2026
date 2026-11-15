@@ -1,4 +1,5 @@
 #include "Story/StorySlideWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Components/AudioComponent.h"
 #include "Engine/Texture2D.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,11 +19,24 @@ namespace
 	constexpr float SkipPromptVisibleSeconds = 3.0f;
 	constexpr float SoundFadeOutSeconds = 0.3f;
 
-	const FLinearColor CaptionColor(0.96f, 0.93f, 0.85f, 1.0f);
-
 	FSlateColor WithAlpha(float Alpha)
 	{
-		return FSlateColor(FLinearColor(CaptionColor.R, CaptionColor.G, CaptionColor.B, Alpha));
+		return FSlateColor(LittleGodUI::Caption().CopyWithNewOpacity(Alpha));
+	}
+
+	FSlateFontInfo CaptionFont(LittleGodUI::ETextSize Size, float Alpha)
+	{
+		FLinearColor Outline = LittleGodUI::CaptionOutline();
+		Outline.A *= Alpha;
+		return LittleGodUI::OutlinedFont(Size, LittleGodUI::EWeight::Regular, Outline, 3);
+	}
+
+	// Slate draws a text outline in its own color, not modulated by the text color,
+	// so fading a caption has to fade its outline too.
+	void SetTextAlpha(const TSharedPtr<STextBlock>& Text, float Alpha, LittleGodUI::ETextSize Size)
+	{
+		Text->SetColorAndOpacity(WithAlpha(Alpha));
+		Text->SetFont(CaptionFont(Size, Alpha));
 	}
 }
 
@@ -60,7 +74,7 @@ void UStorySlideWidget::RequestSkipInput()
 		SkipOpacity = 0.0f;
 		if (SkipText.IsValid())
 		{
-			SkipText->SetColorAndOpacity(WithAlpha(0.0f));
+			SetTextAlpha(SkipText, 0.0f, LittleGodUI::ETextSize::Body);
 		}
 		FadeOutSounds();
 
@@ -93,7 +107,7 @@ void UStorySlideWidget::FadeOutForTransition(float Seconds)
 	SkipOpacity = 0.0f;
 	if (SkipText.IsValid())
 	{
-		SkipText->SetColorAndOpacity(WithAlpha(0.0f));
+		SetTextAlpha(SkipText, 0.0f, LittleGodUI::ETextSize::Body);
 	}
 
 	if (Seconds <= 0.0f)
@@ -130,8 +144,6 @@ void UStorySlideWidget::NativeConstruct()
 
 TSharedRef<SWidget> UStorySlideWidget::RebuildWidget()
 {
-	const FSlateFontInfo CaptionFont = FCoreStyle::GetDefaultFontStyle("Regular", 30);
-
 	TSharedRef<SOverlay> Root = SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
@@ -173,7 +185,7 @@ TSharedRef<SWidget> UStorySlideWidget::RebuildWidget()
 					[
 						SAssignNew(CaptionTextA, STextBlock)
 						.Visibility(EVisibility::HitTestInvisible)
-						.Font(CaptionFont)
+						.Font(CaptionFont(LittleGodUI::ETextSize::Head, 1.0f))
 						.ColorAndOpacity(WithAlpha(1.0f))
 						.Justification(ETextJustify::Center)
 						.AutoWrapText(true)
@@ -185,7 +197,7 @@ TSharedRef<SWidget> UStorySlideWidget::RebuildWidget()
 					[
 						SAssignNew(CaptionTextB, STextBlock)
 						.Visibility(EVisibility::HitTestInvisible)
-						.Font(CaptionFont)
+						.Font(CaptionFont(LittleGodUI::ETextSize::Head, 0.0f))
 						.ColorAndOpacity(WithAlpha(0.0f))
 						.Justification(ETextJustify::Center)
 						.AutoWrapText(true)
@@ -202,7 +214,7 @@ TSharedRef<SWidget> UStorySlideWidget::RebuildWidget()
 			SAssignNew(SkipText, STextBlock)
 			.Visibility(EVisibility::HitTestInvisible)
 			.Text(FText::FromString(TEXT("Skip")))
-			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 22))
+			.Font(CaptionFont(LittleGodUI::ETextSize::Body, 0.0f))
 			.ColorAndOpacity(WithAlpha(0.0f))
 		];
 
@@ -314,10 +326,10 @@ void UStorySlideWidget::ApplyVisuals()
 	{
 		ChangedAlpha = FMath::Clamp((SlideTime - Slide.ChangeSeconds) / SlideFadeSeconds, 0.0f, 1.0f);
 	}
-	CaptionTextA->SetColorAndOpacity(WithAlpha(1.0f - ChangedAlpha));
-	CaptionTextB->SetColorAndOpacity(WithAlpha(ChangedAlpha));
+	SetTextAlpha(CaptionTextA, 1.0f - ChangedAlpha, LittleGodUI::ETextSize::Head);
+	SetTextAlpha(CaptionTextB, ChangedAlpha, LittleGodUI::ETextSize::Head);
 
-	SkipText->SetColorAndOpacity(WithAlpha(SkipOpacity));
+	SetTextAlpha(SkipText, SkipOpacity, LittleGodUI::ETextSize::Body);
 }
 
 void UStorySlideWidget::Finish()
@@ -334,7 +346,7 @@ void UStorySlideWidget::Finish()
 	SkipPromptRemaining = 0.0f;
 	if (SkipText.IsValid())
 	{
-		SkipText->SetColorAndOpacity(WithAlpha(0.0f));
+		SetTextAlpha(SkipText, 0.0f, LittleGodUI::ETextSize::Body);
 	}
 
 	if (OnFinished)

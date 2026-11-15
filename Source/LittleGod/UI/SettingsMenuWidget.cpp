@@ -2,6 +2,7 @@
 
 #include "UI/SettingsMenuWidget.h"
 #include "UI/GameSettingsSubsystem.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Components/Button.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
@@ -15,6 +16,52 @@
 #include "Components/SizeBoxSlot.h"
 #include "Blueprint/WidgetTree.h"
 #include "Engine/GameInstance.h"
+
+namespace
+{
+	// Wide enough for every row label ("Footsteps", "Ambience") so all sliders start at the same x.
+	constexpr float SettingsLabelWidth = 130.0f;
+}
+
+void USettingsMenuWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	using namespace LittleGodUI;
+	StyleMenuScreen(this, TEXT("SettingsPanel"), TEXT("SettingsTitleText"));
+
+	for (const TCHAR* LabelName : { TEXT("BGMLabel"), TEXT("SFXLabel") })
+	{
+		if (UTextBlock* Label = Cast<UTextBlock>(WidgetTree ? WidgetTree->FindWidget(FName(LabelName)) : nullptr))
+		{
+			StyleText(Label, ETextSize::Large, EWeight::Regular, Ink());
+			if (USizeBox* LabelBox = Cast<USizeBox>(Label->GetParent()))
+			{
+				LabelBox->SetWidthOverride(SettingsLabelWidth);
+			}
+		}
+	}
+	for (UTextBlock* ValueText : { BGMValueText.Get(), SFXValueText.Get() })
+	{
+		StyleText(ValueText, ETextSize::Large, EWeight::Regular, Ink());
+	}
+	for (USlider* Slider : { BGMSlider.Get(), SFXSlider.Get() })
+	{
+		if (Slider)
+		{
+			Slider->SetWidgetStyle(SliderStyle(Slider->GetWidgetStyle()));
+			Slider->SetSliderBarColor(FLinearColor::White);
+			Slider->SetSliderHandleColor(FLinearColor::White);
+		}
+	}
+	StyleMenuButton(BackButton);
+}
+
+void USettingsMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	LittleGodUI::SetHoverMarkerVisible(BackButton, BackButton && BackButton->IsHovered());
+}
 
 void USettingsMenuWidget::NativeConstruct()
 {
@@ -72,6 +119,7 @@ void USettingsMenuWidget::NativeConstruct()
 	{
 		BackButton->OnClicked.AddUniqueDynamic(this, &USettingsMenuWidget::HandleBackClicked);
 		BackButton->OnHovered.AddUniqueDynamic(this, &USettingsMenuWidget::HandleButtonHovered);
+		LittleGodUI::AddHoverMarker(BackButton, 140.0f);
 	}
 }
 
@@ -270,29 +318,63 @@ void USettingsMenuWidget::EnsureCategorySlidersCreated()
 		return;
 	}
 
-	// 2. Find reference styling from the SFX row
-	UTextBlock* RefLabel = nullptr;
-	USizeBox* RefSizeBox = Cast<USizeBox>(SFXSlider->GetParent());
+	// 2. Reference boxes from the SFX row: label box, slider box, value box
+	USizeBox* RefLabelBox = nullptr;
+	USizeBox* RefSliderBox = Cast<USizeBox>(SFXSlider->GetParent());
+	USizeBox* RefValueBox = SFXValueText ? Cast<USizeBox>(SFXValueText->GetParent()) : nullptr;
 
 	if (UPanelWidget* RowPanel = Cast<UPanelWidget>(RowWidget))
 	{
 		for (int32 i = 0; i < RowPanel->GetChildrenCount(); ++i)
 		{
-			UWidget* Child = RowPanel->GetChildAt(i);
-			if (UTextBlock* TB = Cast<UTextBlock>(Child))
+			USizeBox* Box = Cast<USizeBox>(RowPanel->GetChildAt(i));
+			if (Box && Box != RefSliderBox && Box != RefValueBox && Cast<UTextBlock>(Box->GetContent()))
 			{
-				if (TB != SFXValueText)
-				{
-					RefLabel = TB;
-					break;
-				}
+				RefLabelBox = Box;
+				break;
 			}
 		}
 	}
 
 	UGameSettingsSubsystem* Settings = GetSettingsSubsystem();
 
-	// Helper to create a cloned sub-slider row
+	// Wraps Content in a size box like Ref (when there is one) and adds it to RowBox with Ref's slot settings.
+	auto AddLikeRef = [this](UHorizontalBox* RowBox, UWidget* Content, USizeBox* Ref)
+	{
+		UWidget* ToAdd = Content;
+		if (Ref)
+		{
+			USizeBox* NewBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+			// The setters switch the override on, so copy only the overrides the reference uses.
+			if (Ref->IsWidthOverride())
+			{
+				NewBox->SetWidthOverride(Ref->GetWidthOverride());
+			}
+			if (Ref->IsHeightOverride())
+			{
+				NewBox->SetHeightOverride(Ref->GetHeightOverride());
+			}
+			if (USizeBoxSlot* NewContentSlot = Cast<USizeBoxSlot>(NewBox->AddChild(Content)))
+			{
+				if (const USizeBoxSlot* RefContentSlot = Ref->GetContent() ? Cast<USizeBoxSlot>(Ref->GetContent()->Slot) : nullptr)
+				{
+					NewContentSlot->SetHorizontalAlignment(RefContentSlot->GetHorizontalAlignment());
+					NewContentSlot->SetVerticalAlignment(RefContentSlot->GetVerticalAlignment());
+				}
+			}
+			ToAdd = NewBox;
+		}
+
+		UHorizontalBoxSlot* NewSlot = RowBox->AddChildToHorizontalBox(ToAdd);
+		NewSlot->SetVerticalAlignment(VAlign_Center);
+		if (const UHorizontalBoxSlot* RefSlot = Ref ? Cast<UHorizontalBoxSlot>(Ref->Slot) : nullptr)
+		{
+			NewSlot->SetPadding(RefSlot->GetPadding());
+			NewSlot->SetSize(RefSlot->GetSize());
+		}
+	};
+
+	// Helper to create a cloned sub-slider row that lines up with the BGM and SFX rows
 	auto CreateSubSliderRow = [&](
 		const FText& InLabel,
 		float InitialVal,
@@ -300,83 +382,33 @@ void USettingsMenuWidget::EnsureCategorySlidersCreated()
 		TObjectPtr<UTextBlock>& OutValueText
 	) -> UWidget*
 	{
+		using namespace LittleGodUI;
 		UHorizontalBox* RowBox = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 
-		// 1) Label TextBlock
+		// 1) Label
 		UTextBlock* LabelTB = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 		LabelTB->SetText(InLabel);
-		if (RefLabel)
-		{
-			LabelTB->SetFont(RefLabel->GetFont());
-			LabelTB->SetColorAndOpacity(RefLabel->GetColorAndOpacity());
-			LabelTB->SetShadowOffset(RefLabel->GetShadowOffset());
-			LabelTB->SetShadowColorAndOpacity(RefLabel->GetShadowColorAndOpacity());
-		}
+		StyleText(LabelTB, ETextSize::Large, EWeight::Regular, Ink());
+		AddLikeRef(RowBox, LabelTB, RefLabelBox);
 
-		UHorizontalBoxSlot* LabelSlot = RowBox->AddChildToHorizontalBox(LabelTB);
-		LabelSlot->SetVerticalAlignment(VAlign_Center);
-		if (RefLabel && RefLabel->Slot)
-		{
-			if (UHorizontalBoxSlot* RefSlot = Cast<UHorizontalBoxSlot>(RefLabel->Slot))
-			{
-				LabelSlot->SetPadding(RefSlot->GetPadding());
-				LabelSlot->SetSize(RefSlot->GetSize());
-			}
-		}
-
-		// 2) SizeBox holding the slider
+		// 2) Slider
 		OutSlider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass());
 		OutSlider->SetWidgetStyle(SFXSlider->GetWidgetStyle());
+		OutSlider->SetSliderBarColor(SFXSlider->GetSliderBarColor());
+		OutSlider->SetSliderHandleColor(SFXSlider->GetSliderHandleColor());
 		OutSlider->SetMinValue(0.0f);
 		OutSlider->SetMaxValue(1.0f);
 		OutSlider->SetStepSize(0.01f);
 		OutSlider->SetValue(InitialVal);
+		AddLikeRef(RowBox, OutSlider, RefSliderBox);
 
-		UWidget* SliderWidgetToAdd = OutSlider;
-		if (RefSizeBox)
-		{
-			USizeBox* NewSizeBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-			NewSizeBox->SetWidthOverride(RefSizeBox->GetWidthOverride());
-			NewSizeBox->SetHeightOverride(RefSizeBox->GetHeightOverride());
-			NewSizeBox->AddChild(OutSlider);
-			SliderWidgetToAdd = NewSizeBox;
-		}
-
-		UHorizontalBoxSlot* SliderSlot = RowBox->AddChildToHorizontalBox(SliderWidgetToAdd);
-		SliderSlot->SetVerticalAlignment(VAlign_Center);
-		if (UWidget* SliderContainerRef = RefSizeBox ? static_cast<UWidget*>(RefSizeBox) : static_cast<UWidget*>(SFXSlider))
-		{
-			if (SliderContainerRef->Slot)
-			{
-				if (UHorizontalBoxSlot* RefSlot = Cast<UHorizontalBoxSlot>(SliderContainerRef->Slot))
-				{
-					SliderSlot->SetPadding(RefSlot->GetPadding());
-					SliderSlot->SetSize(RefSlot->GetSize());
-				}
-			}
-		}
-
-		// 3) Value TextBlock
+		// 3) Value
 		OutValueText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		if (SFXValueText)
-		{
-			OutValueText->SetFont(SFXValueText->GetFont());
-			OutValueText->SetColorAndOpacity(SFXValueText->GetColorAndOpacity());
-			OutValueText->SetShadowOffset(SFXValueText->GetShadowOffset());
-			OutValueText->SetShadowColorAndOpacity(SFXValueText->GetShadowColorAndOpacity());
-		}
+		StyleText(OutValueText, ETextSize::Large, EWeight::Regular, Ink());
+		// Same as the WBP value texts
+		OutValueText->SetJustification(ETextJustify::Right);
 		UpdateVolumeText(OutValueText, InitialVal);
-
-		UHorizontalBoxSlot* ValueSlot = RowBox->AddChildToHorizontalBox(OutValueText);
-		ValueSlot->SetVerticalAlignment(VAlign_Center);
-		if (SFXValueText && SFXValueText->Slot)
-		{
-			if (UHorizontalBoxSlot* RefSlot = Cast<UHorizontalBoxSlot>(SFXValueText->Slot))
-			{
-				ValueSlot->SetPadding(RefSlot->GetPadding());
-				ValueSlot->SetSize(RefSlot->GetSize());
-			}
-		}
+		AddLikeRef(RowBox, OutValueText, RefValueBox);
 
 		return RowBox;
 	};
@@ -388,16 +420,66 @@ void USettingsMenuWidget::EnsureCategorySlidersCreated()
 		return;
 	}
 
-	TArray<UWidget*> TrailingWidgets;
+	// Remember each trailing widget's slot settings; re-adding resets them (the Back button would lose its centering).
+	struct FTrailingWidget
+	{
+		UWidget* Widget = nullptr;
+		FMargin Padding;
+		EHorizontalAlignment HAlign = HAlign_Fill;
+		EVerticalAlignment VAlign = VAlign_Fill;
+		FSlateChildSize Size;
+	};
+	TArray<FTrailingWidget> TrailingWidgets;
 	const int32 TotalChildren = MainContainer->GetChildrenCount();
 	for (int32 i = SFXIndex + 1; i < TotalChildren; ++i)
 	{
-		TrailingWidgets.Add(MainContainer->GetChildAt(i));
+		FTrailingWidget& Trailing = TrailingWidgets.AddDefaulted_GetRef();
+		Trailing.Widget = MainContainer->GetChildAt(i);
+		if (const UVerticalBoxSlot* TrailingSlot = Cast<UVerticalBoxSlot>(Trailing.Widget->Slot))
+		{
+			Trailing.Padding = TrailingSlot->GetPadding();
+			Trailing.HAlign = TrailingSlot->GetHorizontalAlignment();
+			Trailing.VAlign = TrailingSlot->GetVerticalAlignment();
+			Trailing.Size = TrailingSlot->GetSize();
+		}
 	}
 
-	for (UWidget* Trailing : TrailingWidgets)
+	for (const FTrailingWidget& Trailing : TrailingWidgets)
 	{
-		MainContainer->RemoveChild(Trailing);
+		MainContainer->RemoveChild(Trailing.Widget);
+	}
+
+	// The SFX row's bottom padding is the gap above the Back button, so it moves to the last added row;
+	// rows in between use the BGM row's padding as the row gap.
+	UVerticalBoxSlot* SFXRowSlot = Cast<UVerticalBoxSlot>(RowWidget->Slot);
+	const FMargin LastRowPadding = SFXRowSlot ? SFXRowSlot->GetPadding() : FMargin();
+	FMargin RowGapPadding = LastRowPadding;
+	for (UWidget* BGMRow = BGMSlider; BGMRow; BGMRow = BGMRow->GetParent())
+	{
+		if (BGMRow->GetParent() == MainContainer)
+		{
+			if (const UVerticalBoxSlot* BGMRowSlot = Cast<UVerticalBoxSlot>(BGMRow->Slot))
+			{
+				RowGapPadding = BGMRowSlot->GetPadding();
+			}
+			break;
+		}
+	}
+	auto AddRowLikeSFX = [&](UWidget* NewRow, const FMargin& RowPadding)
+	{
+		if (UVerticalBoxSlot* VNewSlot = Cast<UVerticalBoxSlot>(MainContainer->AddChild(NewRow)))
+		{
+			VNewSlot->SetPadding(RowPadding);
+			if (SFXRowSlot)
+			{
+				VNewSlot->SetHorizontalAlignment(SFXRowSlot->GetHorizontalAlignment());
+				VNewSlot->SetVerticalAlignment(SFXRowSlot->GetVerticalAlignment());
+			}
+		}
+	};
+	if (SFXRowSlot && (!FootstepSlider || !AmbienceSlider))
+	{
+		SFXRowSlot->SetPadding(RowGapPadding);
 	}
 
 	// 4. Create and add Footsteps row
@@ -411,19 +493,7 @@ void USettingsMenuWidget::EnsureCategorySlidersCreated()
 			FootstepValueText
 		);
 
-		UPanelSlot* NewSlot = MainContainer->AddChild(FootstepRow);
-		if (RowWidget->Slot)
-		{
-			if (UVerticalBoxSlot* VRefSlot = Cast<UVerticalBoxSlot>(RowWidget->Slot))
-			{
-				if (UVerticalBoxSlot* VNewSlot = Cast<UVerticalBoxSlot>(NewSlot))
-				{
-					VNewSlot->SetPadding(VRefSlot->GetPadding());
-					VNewSlot->SetHorizontalAlignment(VRefSlot->GetHorizontalAlignment());
-					VNewSlot->SetVerticalAlignment(VRefSlot->GetVerticalAlignment());
-				}
-			}
-		}
+		AddRowLikeSFX(FootstepRow, AmbienceSlider ? LastRowPadding : RowGapPadding);
 	}
 
 	// 5. Create and add Ambience row
@@ -437,25 +507,19 @@ void USettingsMenuWidget::EnsureCategorySlidersCreated()
 			AmbienceValueText
 		);
 
-		UPanelSlot* NewSlot = MainContainer->AddChild(AmbienceRow);
-		if (RowWidget->Slot)
-		{
-			if (UVerticalBoxSlot* VRefSlot = Cast<UVerticalBoxSlot>(RowWidget->Slot))
-			{
-				if (UVerticalBoxSlot* VNewSlot = Cast<UVerticalBoxSlot>(NewSlot))
-				{
-					VNewSlot->SetPadding(VRefSlot->GetPadding());
-					VNewSlot->SetHorizontalAlignment(VRefSlot->GetHorizontalAlignment());
-					VNewSlot->SetVerticalAlignment(VRefSlot->GetVerticalAlignment());
-				}
-			}
-		}
+		AddRowLikeSFX(AmbienceRow, LastRowPadding);
 	}
 
-	// 6. Restore trailing widgets (Spacer, BackButton, etc.)
-	for (UWidget* Trailing : TrailingWidgets)
+	// 6. Restore trailing widgets (Spacer, BackButton, etc.) with their original slot settings
+	for (const FTrailingWidget& Trailing : TrailingWidgets)
 	{
-		MainContainer->AddChild(Trailing);
+		if (UVerticalBoxSlot* RestoredSlot = Cast<UVerticalBoxSlot>(MainContainer->AddChild(Trailing.Widget)))
+		{
+			RestoredSlot->SetPadding(Trailing.Padding);
+			RestoredSlot->SetHorizontalAlignment(Trailing.HAlign);
+			RestoredSlot->SetVerticalAlignment(Trailing.VAlign);
+			RestoredSlot->SetSize(Trailing.Size);
+		}
 	}
 }
 

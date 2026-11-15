@@ -7,6 +7,7 @@
 #include "InstructionSubsystem.generated.h"
 
 class UInstructionPopupWidget;
+class UTexture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInstructionTriggeredSignature, FName, InstructionId);
 
@@ -39,10 +40,11 @@ public:
 	/**
 	 * Attempts to display an instruction popup if it hasn't been shown yet.
 	 * Pauses gameplay while the popup is visible, and pauses further popups until dismissed.
+	 * @param Illustration Optional picture shown between the title and the text.
 	 * @return True if the popup was successfully shown; false if it was already shown or blocked.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Instruction")
-	bool TryShowInstruction(FName InstructionId, const FText& Title, const FText& Description, const FText& ConfirmText = FText());
+	bool TryShowInstruction(FName InstructionId, const FText& Title, const FText& Description, const FText& ConfirmText = FText(), UTexture2D* Illustration = nullptr);
 
 	/** Returns true if an instruction popup is currently open on screen. */
 	UFUNCTION(BlueprintPure, Category = "Instruction")

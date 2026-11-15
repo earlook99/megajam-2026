@@ -6,6 +6,7 @@
 #include "Blueprint/UserWidget.h"
 #include "MenuWidgetBase.generated.h"
 
+class UButton;
 class USettingsMenuWidget;
 class UWidget;
 class UWidgetTree;
@@ -36,6 +37,13 @@ protected:
 	TSubclassOf<UUserWidget> SettingsWidgetClassOverride;
 
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+	/** Pill style and Large label on each button (safe in the designer). */
+	void StyleMenuButtons(TConstArrayView<UButton*> Buttons);
+
+	/** Adds the hover dot to each button and keeps it in sync every tick. Runtime only. */
+	void AddMenuHoverMarkers(TConstArrayView<UButton*> Buttons, float MinContentWidth);
 
 	/** Opens the Settings screen, hiding this menu until Settings is closed. */
 	void OpenSettingsOverlay();
@@ -57,5 +65,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ActiveSettingsWidget;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UButton>> HoverMarkedButtons;
 };
 

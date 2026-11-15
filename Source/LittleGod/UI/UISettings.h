@@ -6,6 +6,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "UISettings.generated.h"
 
+class UFont;
 class UUserWidget;
 class USoundMix;
 class USoundClass;
@@ -31,6 +32,17 @@ public:
 	/** Widget Blueprint class used for the Settings screen. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Widgets")
 	TSoftClassPtr<UUserWidget> SettingsMenuWidgetClass;
+
+	/** Regular-weight font for all game UI (Fredoka). Widgets fall back to the engine font when it is missing. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Style")
+	TSoftObjectPtr<UFont> UIFont = TSoftObjectPtr<UFont>(FSoftObjectPath(TEXT("/Game/Fredoka/Fredoka-Regular_Font.Fredoka-Regular_Font")));
+
+	/** SemiBold-weight font for titles and labels. Falls back to UIFont when it is missing. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Style")
+	TSoftObjectPtr<UFont> UIFontSemiBold = TSoftObjectPtr<UFont>(FSoftObjectPath(TEXT("/Game/Fredoka/Fredoka-SemiBold_Font.Fredoka-SemiBold_Font")));
+
+	/** Loads the UI font once and keeps it referenced from this settings object; nullptr when it is missing. */
+	const UFont* ResolveUIFont(bool bSemiBold);
 
 	/** Master SoundMix pushed to apply BGM and SFX volume overrides. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Audio")
@@ -103,5 +115,17 @@ public:
 	/** Fallback level name when returning to title if UChapterSettings::TitleLevelName is None. */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "UI|Navigation")
 	FName FallbackTitleLevelName = TEXT("L_MainMenu");
+
+private:
+	// Slate widgets built in C++ hold the font only through FSlateFontInfo, which the GC does not see,
+	// so the loaded font is kept alive here on the settings CDO.
+	UPROPERTY(Transient)
+	TObjectPtr<UFont> LoadedUIFont;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UFont> LoadedUIFontSemiBold;
+
+	bool bTriedLoadingUIFont = false;
+	bool bTriedLoadingUIFontSemiBold = false;
 };
 

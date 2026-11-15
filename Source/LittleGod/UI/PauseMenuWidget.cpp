@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/PauseMenuWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -10,6 +11,14 @@
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "UI/GameSettingsSubsystem.h"
 #include "Kismet/GameplayStatics.h"
+
+void UPauseMenuWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	LittleGodUI::StyleMenuScreen(this, TEXT("PausePanel"), TEXT("PauseTitleText"));
+	StyleMenuButtons({ ResumeButton.Get(), RestartCheckpointButton.Get(), SettingsButton.Get(), MainMenuButton.Get() });
+}
 
 void UPauseMenuWidget::NativeConstruct()
 {
@@ -55,40 +64,50 @@ void UPauseMenuWidget::NativeConstruct()
 
 					NewButton->AddChild(NewLabel);
 
-					// Determine position right after ResumeButton
-					const int32 ResumeIndex = VBox->GetChildIndex(ResumeButton);
-					const UVerticalBoxSlot* ResumeSlot = Cast<UVerticalBoxSlot>(ResumeButton->Slot);
-					UVerticalBoxSlot* NewSlot = VBox->AddChildToVerticalBox(NewButton);
-					if (NewSlot && ResumeSlot)
+					// Rebuild the box with NewButton right after ResumeButton. Re-adding a child resets its slot,
+					// so every child's slot settings are captured first and restored (the new button copies Resume's).
+					struct FChildSlotSettings
 					{
-						NewSlot->SetPadding(ResumeSlot->GetPadding());
-						NewSlot->SetHorizontalAlignment(ResumeSlot->GetHorizontalAlignment());
-						NewSlot->SetVerticalAlignment(ResumeSlot->GetVerticalAlignment());
-					}
-
-					// Shift position into the vertical box right below Resume
-					if (ResumeIndex != INDEX_NONE && ResumeIndex + 1 < VBox->GetChildrenCount() - 1)
+						UWidget* Widget = nullptr;
+						FMargin Padding;
+						EHorizontalAlignment HAlign = HAlign_Fill;
+						EVerticalAlignment VAlign = VAlign_Fill;
+						FSlateChildSize Size;
+					};
+					TArray<FChildSlotSettings> Children;
+					FChildSlotSettings NewButtonSettings;
+					NewButtonSettings.Widget = NewButton;
+					for (UWidget* Child : VBox->GetAllChildren())
 					{
-						// Reorder children so NewButton appears right after ResumeButton
-						TArray<UWidget*> AllChildren = VBox->GetAllChildren();
-						VBox->ClearChildren();
-						for (int32 i = 0; i < AllChildren.Num(); ++i)
+						FChildSlotSettings& Entry = Children.AddDefaulted_GetRef();
+						Entry.Widget = Child;
+						if (const UVerticalBoxSlot* ChildSlot = Cast<UVerticalBoxSlot>(Child->Slot))
 						{
-							if (AllChildren[i] == NewButton)
-							{
-								continue;
-							}
-							VBox->AddChildToVerticalBox(AllChildren[i]);
-							if (i == ResumeIndex)
-							{
-								UVerticalBoxSlot* InsertedSlot = VBox->AddChildToVerticalBox(NewButton);
-								if (InsertedSlot && ResumeSlot)
-								{
-									InsertedSlot->SetPadding(ResumeSlot->GetPadding());
-									InsertedSlot->SetHorizontalAlignment(ResumeSlot->GetHorizontalAlignment());
-									InsertedSlot->SetVerticalAlignment(ResumeSlot->GetVerticalAlignment());
-								}
-							}
+							Entry.Padding = ChildSlot->GetPadding();
+							Entry.HAlign = ChildSlot->GetHorizontalAlignment();
+							Entry.VAlign = ChildSlot->GetVerticalAlignment();
+							Entry.Size = ChildSlot->GetSize();
+						}
+						if (Child == ResumeButton)
+						{
+							NewButtonSettings.Padding = Entry.Padding;
+							NewButtonSettings.HAlign = Entry.HAlign;
+							NewButtonSettings.VAlign = Entry.VAlign;
+							NewButtonSettings.Size = Entry.Size;
+						}
+					}
+					const int32 ResumeIndex = Children.IndexOfByPredicate([this](const FChildSlotSettings& Entry) { return Entry.Widget == ResumeButton; });
+					Children.Insert(NewButtonSettings, ResumeIndex + 1);
+
+					VBox->ClearChildren();
+					for (const FChildSlotSettings& Entry : Children)
+					{
+						if (UVerticalBoxSlot* ChildSlot = VBox->AddChildToVerticalBox(Entry.Widget))
+						{
+							ChildSlot->SetPadding(Entry.Padding);
+							ChildSlot->SetHorizontalAlignment(Entry.HAlign);
+							ChildSlot->SetVerticalAlignment(Entry.VAlign);
+							ChildSlot->SetSize(Entry.Size);
 						}
 					}
 
@@ -115,6 +134,10 @@ void UPauseMenuWidget::NativeConstruct()
 		MainMenuButton->OnClicked.AddUniqueDynamic(this, &UPauseMenuWidget::HandleMainMenuClicked);
 		MainMenuButton->OnHovered.AddUniqueDynamic(this, &UPauseMenuWidget::HandleButtonHovered);
 	}
+
+	// Restart at Checkpoint may have been inserted above, after NativePreConstruct styled the rest.
+	StyleMenuButtons({ RestartCheckpointButton.Get() });
+	AddMenuHoverMarkers({ ResumeButton.Get(), RestartCheckpointButton.Get(), SettingsButton.Get(), MainMenuButton.Get() }, 240.0f);
 }
 
 void UPauseMenuWidget::NativeDestruct()

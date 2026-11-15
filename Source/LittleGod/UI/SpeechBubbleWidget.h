@@ -32,16 +32,16 @@ public:
 
 protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Appearance")
-	FLinearColor NormalBackgroundColor = FLinearColor(0.96f, 0.94f, 0.90f, 0.95f);
+	FLinearColor NormalBackgroundColor = FLinearColor(0.94f, 0.87f, 0.73f, 0.95f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Appearance")
-	FLinearColor ClueBackgroundColor = FLinearColor(1.0f, 0.82f, 0.25f, 0.98f);
+	FLinearColor ClueBackgroundColor = FLinearColor(0.89f, 0.54f, 0.03f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Appearance")
-	FLinearColor NormalTextColor = FLinearColor(0.2f, 0.18f, 0.15f, 0.9f);
+	FLinearColor NormalTextColor = FLinearColor(0.07f, 0.04f, 0.03f, 1.0f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "UI|Appearance")
-	FLinearColor ClueTextColor = FLinearColor(0.35f, 0.2f, 0.02f, 1.0f);
+	FLinearColor ClueTextColor = FLinearColor(0.07f, 0.04f, 0.03f, 1.0f);
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UBorder> BubbleBorder;
@@ -59,5 +59,8 @@ private:
 
 	TSharedPtr<SBorder> SlateBorder;
 	TSharedPtr<STextBlock> SlateTextBlock;
+
+	/** Rounded bubble with an ink line; rebuilt when the clue state changes. */
+	FSlateBrush SlateBubbleBrush;
 };
 

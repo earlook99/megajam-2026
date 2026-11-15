@@ -2,9 +2,31 @@
 
 #include "Suspicion/SuspicionBarWidget.h"
 #include "Suspicion/SuspicionSubsystem.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
 #include "Engine/World.h"
+
+void USuspicionBarWidget::NativePreConstruct()
+{
+	Super::NativePreConstruct();
+
+	using namespace LittleGodUI;
+	if (SuspicionProgressBar)
+	{
+		SuspicionProgressBar->SetWidgetStyle(ProgressBarStyle(SuspicionProgressBar->GetWidgetStyle()));
+		SuspicionProgressBar->SetFillColorAndOpacity(SuspicionFill(SuspicionProgressBar->GetPercent()));
+	}
+	if (SuspicionText)
+	{
+		// Paper outline keeps the ink label readable over bright scenes without a backing panel.
+		SuspicionText->SetFont(OutlinedFont(ETextSize::Label, EWeight::SemiBold, Paper(), 2));
+		SuspicionText->SetColorAndOpacity(FSlateColor(Ink()));
+		SuspicionText->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		SuspicionText->SetJustification(ETextJustify::Center);
+		SuspicionText->SetText(NSLOCTEXT("Suspicion", "BarLabel", "Suspicion"));
+	}
+}
 
 void USuspicionBarWidget::NativeConstruct()
 {
@@ -47,11 +69,7 @@ void USuspicionBarWidget::UpdateDisplay(float CurrentSuspicion, float MaxSuspici
 	if (SuspicionProgressBar)
 	{
 		SuspicionProgressBar->SetPercent(Percent);
-	}
-
-	if (SuspicionText)
-	{
-		SuspicionText->SetText(FText::FromString(FString::Printf(TEXT("Suspicion: %.0f / %.0f"), CurrentSuspicion, MaxSuspicion)));
+		SuspicionProgressBar->SetFillColorAndOpacity(LittleGodUI::SuspicionFill(Percent));
 	}
 }
 

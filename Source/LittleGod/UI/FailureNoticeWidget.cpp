@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/FailureNoticeWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -29,13 +31,16 @@ TSharedRef<SWidget> UFailureNoticeWidget::RebuildWidget()
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
-			SAssignNew(SlateTextBlock, STextBlock)
-			.Text(NoticeText)
-			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 32))
-			.ColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.25f, 0.25f, 1.0f)))
-			.ShadowOffset(FVector2D(2.0f, 2.0f))
-			.ShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.85f))
-			.Justification(ETextJustify::Center)
+			SNew(SBorder)
+			.BorderImage(LittleGodUI::PillBrush())
+			.Padding(FMargin(34.0f, 10.0f))
+			[
+				SAssignNew(SlateTextBlock, STextBlock)
+				.Text(NoticeText)
+				.Font(LittleGodUI::Font(LittleGodUI::ETextSize::Head, LittleGodUI::EWeight::SemiBold))
+				.ColorAndOpacity(FSlateColor(LittleGodUI::Fail()))
+				.Justification(ETextJustify::Center)
+			]
 		];
 
 	return RootSlate;

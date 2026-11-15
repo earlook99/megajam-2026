@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/SpeechBubbleWidget.h"
+#include "UI/LittleGodUIStyle.h"
 #include "Story/DialogueStarterComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -59,7 +60,8 @@ void USpeechBubbleWidget::UpdateVisuals()
 
 	if (SlateBorder.IsValid())
 	{
-		SlateBorder->SetBorderBackgroundColor(FSlateColor(BgColor));
+		SlateBubbleBrush = LittleGodUI::BubbleBrush(BgColor, bIsClue);
+		SlateBorder->SetBorderImage(&SlateBubbleBrush);
 	}
 	if (SlateTextBlock.IsValid())
 	{
@@ -75,8 +77,8 @@ TSharedRef<SWidget> USpeechBubbleWidget::RebuildWidget()
 		return Super::RebuildWidget();
 	}
 
-	const FSlateBrush* WhiteBrush = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const FLinearColor BgColor = bIsClue ? ClueBackgroundColor : NormalBackgroundColor;
+	SlateBubbleBrush = LittleGodUI::BubbleBrush(BgColor, bIsClue);
 	const FLinearColor TextColor = bIsClue ? ClueTextColor : NormalTextColor;
 	const FText ContentText = bIsClue ? FText::FromString(TEXT("!")) : FText::FromString(TEXT("···"));
 
@@ -86,15 +88,14 @@ TSharedRef<SWidget> USpeechBubbleWidget::RebuildWidget()
 		.HeightOverride(42.0f)
 		[
 			SAssignNew(SlateBorder, SBorder)
-			.BorderImage(WhiteBrush)
-			.BorderBackgroundColor(FSlateColor(BgColor))
+			.BorderImage(&SlateBubbleBrush)
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			.Padding(FMargin(6.0f, 3.0f))
 			[
 				SAssignNew(SlateTextBlock, STextBlock)
 				.Text(ContentText)
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 18))
+				.Font(LittleGodUI::Font(LittleGodUI::ETextSize::Large, LittleGodUI::EWeight::SemiBold))
 				.ColorAndOpacity(FSlateColor(TextColor))
 			]
 		];

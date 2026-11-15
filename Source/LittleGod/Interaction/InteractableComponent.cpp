@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Story/DialogueStarterComponent.h"
 #include "UI/GameSettingsSubsystem.h"
+#include "UI/LittleGodUIStyle.h"
 #include "LittleGod.h"
 
 UInteractableComponent::UInteractableComponent()
@@ -52,6 +53,7 @@ void UInteractableComponent::BeginPlay()
 
 			// Registering during the owner's BeginPlay runs the widget component's BeginPlay, which creates the widget.
 			PromptWidgetComponent->RegisterComponent();
+			LittleGodUI::StyleInteractPrompt(PromptWidgetComponent->GetWidget(), bIsFocused);
 			ApplyPromptText();
 		}
 	}
@@ -160,23 +162,7 @@ void UInteractableComponent::SetPromptFocused(bool bNewFocused)
 		return;
 	}
 
-	if (UUserWidget* Widget = PromptWidgetComponent->GetWidget())
-	{
-		if (Widget->WidgetTree)
-		{
-			const FSlateColor TargetColor = bIsFocused
-				? FSlateColor(FLinearColor::Yellow)
-				: FSlateColor(FLinearColor::White);
-
-			Widget->WidgetTree->ForEachWidget([&TargetColor](UWidget* ChildWidget)
-			{
-				if (UTextBlock* TextBlock = Cast<UTextBlock>(ChildWidget))
-				{
-					TextBlock->SetColorAndOpacity(TargetColor);
-				}
-			});
-		}
-	}
+	LittleGodUI::StyleInteractPrompt(PromptWidgetComponent->GetWidget(), bIsFocused);
 }
 
 void UInteractableComponent::TriggerInteract(AActor* Interactor)
@@ -184,16 +170,6 @@ void UInteractableComponent::TriggerInteract(AActor* Interactor)
 	if (!CanInteract(Interactor))
 	{
 		return;
-	}
-
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(
-			-1,
-			2.0f,
-			FColor::Yellow,
-			FString::Printf(TEXT("Interacted with: %s"), *GetNameSafe(GetOwner()))
-		);
 	}
 
 	// Empty callback by default; bind in Blueprint or override in subclass later.

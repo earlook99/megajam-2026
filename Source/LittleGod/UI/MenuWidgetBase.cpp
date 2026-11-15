@@ -3,6 +3,8 @@
 #include "UI/MenuWidgetBase.h"
 #include "UI/SettingsMenuWidget.h"
 #include "UI/UISettings.h"
+#include "UI/LittleGodUIStyle.h"
+#include "Components/Button.h"
 #include "Chapter/ChapterSubsystem.h"
 #include "Checkpoint/CheckpointSubsystem.h"
 #include "Story/StoryStateSubsystem.h"
@@ -23,6 +25,35 @@ void UMenuWidgetBase::NativeDestruct()
 {
 	CloseSettingsOverlay();
 	Super::NativeDestruct();
+}
+
+void UMenuWidgetBase::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	for (UButton* Button : HoverMarkedButtons)
+	{
+		LittleGodUI::SetHoverMarkerVisible(Button, Button && Button->IsHovered());
+	}
+}
+
+void UMenuWidgetBase::StyleMenuButtons(TConstArrayView<UButton*> Buttons)
+{
+	for (UButton* Button : Buttons)
+	{
+		LittleGodUI::StyleMenuButton(Button);
+	}
+}
+
+void UMenuWidgetBase::AddMenuHoverMarkers(TConstArrayView<UButton*> Buttons, float MinContentWidth)
+{
+	for (UButton* Button : Buttons)
+	{
+		if (Button)
+		{
+			LittleGodUI::AddHoverMarker(Button, MinContentWidth);
+			HoverMarkedButtons.AddUnique(Button);
+		}
+	}
 }
 
 void UMenuWidgetBase::OpenSettingsOverlay()
