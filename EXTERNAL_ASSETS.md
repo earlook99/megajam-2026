@@ -78,7 +78,7 @@
 
 ## 2. Third-Party Animations
 
-All clips below are retargeted onto the team's villager meshes (`SK_VillagerChild`, `SK_VillagerAdult`) or the snow god mesh (`SK_BabySnow`) and stored under each source's folder, outside `Content/Game/`. Only the retargeted clips are in the project; the original source clips are not included.
+All clips below are retargeted onto the team's villager meshes (`SK_VillagerChild`, `SK_VillagerAdult`) or the baby god meshes (`SK_BabySnow`, `SK_BabySun`, `SK_BabyWind`) and stored under each source's folder, outside `Content/Game/`. Only the retargeted clips are in the project; the original source clips are not included.
 
 The team added footstep notifies to Mixamo `Walking` (Child, Adult) and `Running` (Child) and to UAL1 `Sprint_Loop` (Child) and `Jog_Fwd_Loop` (Adult); the source motion is unchanged.
 
@@ -138,6 +138,7 @@ The team added footstep notifies to Mixamo `Walking` (Child, Adult) and `Running
 | Talking | Child, Adult | Talking gestures |
 | Waving | Child | Waving |
 | Standing Yell | Adult | Shouting |
+| Flying | Sun god (`SK_BabySun`), Wind god (`SK_BabyWind`) | Baby gods idling in the sky; the forward travel is removed so the clip loops in place |
 
 ### 2.4 Universal Animation Library and Universal Animation Library 2 (Quaternius)
 - **Author**: Quaternius ([UAL](https://quaternius.com/packs/universalanimationlibrary.html), [UAL2](https://quaternius.com/packs/universalanimationlibrary2.html))
