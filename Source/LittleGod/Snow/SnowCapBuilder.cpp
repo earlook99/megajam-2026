@@ -33,6 +33,8 @@ ASnowCapBuilder::ASnowCapBuilder()
 	Bounds = CreateDefaultSubobject<UBoxComponent>(TEXT("Bounds"));
 	Bounds->SetBoxExtent(FVector(2000.0f, 2000.0f, 1000.0f));
 	Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// A Static component (the Cap) can only attach to a Static parent.
+	Bounds->SetMobility(EComponentMobility::Static);
 	RootComponent = Bounds;
 
 	Cap = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Cap"));
